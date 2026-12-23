@@ -6,11 +6,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { assetSchema } from "../schemas/asset";
 import { errorSchema } from "../schemas/error";
 import { investmentSchema } from "../schemas/investment";
+import { getQuote } from "../services/prices";
 import { getFxRate } from "../services/prices/fx";
 import { dashboardRoutes } from "./dashboard";
 import { investmentsRoutes } from "./investments";
 
 vi.mock("@sentry/node", () => ({ captureException: vi.fn() }));
+vi.mock("../services/prices", () => ({ getQuote: vi.fn() }));
 vi.mock("../services/prices/fx", () => ({ getFxRate: vi.fn() }));
 
 const asset = (id: string, latestPriceEur: number | null = null) => ({
@@ -25,6 +27,15 @@ const asset = (id: string, latestPriceEur: number | null = null) => ({
   latestPriceEur,
 });
 
+const quote = (unitPriceEur: number) => ({
+  unitPriceNative: unitPriceEur * 2,
+  nativeCurrency: "USD",
+  unitPriceUsd: unitPriceEur * 2,
+  unitPriceEur,
+  fxRateToEur: 0.5,
+  source: "PROVIDER" as const,
+});
+
 describe("investments", () => {
   let app: FastifyInstance;
   let assets: ReturnType<typeof asset>[];
@@ -35,6 +46,7 @@ describe("investments", () => {
     assets = [asset("gold")];
     trades = [];
     steps = [];
+    vi.mocked(getQuote).mockReset().mockResolvedValue(quote(100));
     vi.mocked(getFxRate).mockReset().mockResolvedValue(1.25);
 
     const withAsset = (trade: any) => ({
@@ -49,8 +61,10 @@ describe("investments", () => {
           .filter((t) => t.id !== where.NOT?.id)
           .map(withAsset);
       },
-      findUnique: async ({ where }: any) =>
-        trades.find((t) => t.id === where.id) ?? null,
+      findUnique: async ({ where }: any) => {
+        const row = trades.find((t) => t.id === where.id);
+        return row ? withAsset(row) : null;
+      },
       create: async ({ data: { user, asset, ...data } }: any) => {
         steps.push("write");
         const now = new Date();
@@ -202,6 +216,49 @@ describe("investments", () => {
         unitPriceUsd: 3300,
         notes: "Coin",
       });
+    });
+  });
+
+  describe("date change", () => {
+    test("should get a new provider price for the new day", async () => {
+      await create({ unitPriceEur: undefined });
+      vi.mocked(getQuote).mockResolvedValue(quote(80));
+
+      const response = await edit("trade-1", { date: "2025-06-15" });
+
+      expect(response.json()).toMatchObject({
+        unitPriceEur: 80,
+        unitPriceUsd: 160,
+        priceSource: "PROVIDER",
+      });
+      expect(getQuote).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "gold" }),
+        new Date("2025-06-15"),
+      );
+    });
+
+    test("should reject the new day when the provider has no price", async () => {
+      await create({ unitPriceEur: undefined });
+      vi.mocked(getQuote).mockResolvedValue(null);
+
+      const response = await edit("trade-1", { date: "2025-06-15" });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json().message).toContain("for the new date");
+      expect(trades[0].date).toEqual(new Date("2026-01-05"));
+    });
+
+    test.each([
+      ["the day stays the same", {}, { date: "2026-01-05T15:00:00Z" }],
+      ["the price is manual", { unitPriceEur: 90 }, { date: "2025-06-15" }],
+    ])("should keep the price when %s", async (_, body, update) => {
+      await create({ unitPriceEur: undefined, ...body });
+      const price = trades[0].unitPriceEur;
+      vi.mocked(getQuote).mockResolvedValue(quote(80));
+
+      const response = await edit("trade-1", update);
+
+      expect(response.json().unitPriceEur).toBe(price);
     });
   });
 

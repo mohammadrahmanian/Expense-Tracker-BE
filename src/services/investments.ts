@@ -12,6 +12,7 @@ import { toAssetDto, toAssetRef } from "./assets";
 import { computeAssetPosition, runningQuantityNeverNegative } from "./holdings";
 import { getQuote } from "./prices";
 import { getFxRate } from "./prices/fx";
+import { toIsoDate } from "./prices/util";
 
 const D = Prisma.Decimal;
 
@@ -113,6 +114,16 @@ const completeManualPrice = async (
   }
 };
 
+const fetchProviderPrice = async (
+  asset: Asset,
+  date: Date,
+): Promise<PriceSnapshot | null> => {
+  const quote = await getQuote(toAssetRef(asset), date);
+  if (!quote) return null;
+  const { source, ...prices } = quote;
+  return { ...prices, priceSource: source };
+};
+
 const resolvePriceSnapshot = async (
   asset: Asset,
   input: CreateInvestmentInput,
@@ -130,16 +141,7 @@ const resolvePriceSnapshot = async (
     );
   }
 
-  const quote = await getQuote(toAssetRef(asset), input.date);
-  if (!quote) return null;
-  return {
-    unitPriceNative: quote.unitPriceNative,
-    nativeCurrency: quote.nativeCurrency,
-    unitPriceUsd: quote.unitPriceUsd,
-    unitPriceEur: quote.unitPriceEur,
-    fxRateToEur: quote.fxRateToEur,
-    priceSource: "PROVIDER",
-  };
+  return fetchProviderPrice(asset, input.date);
 };
 
 // One day of tolerance, because the user's time zone can be ahead of UTC.
@@ -307,9 +309,11 @@ export type EditInvestmentInput = {
 };
 
 // EUR is the value that all totals use, so a price edit must include it. Fields
-// the client left out are converted again. Returns null when no price was sent.
+// the client left out are converted again. A provider price belongs to its day,
+// so moving the trade to another day fetches it again. Returns null when the
+// stored price stays valid.
 const resolveEditedPrice = async (
-  current: InvestmentTransaction,
+  current: InvestmentTransaction & { asset: Asset },
   updates: EditInvestmentInput,
 ): Promise<PriceSnapshot | null> => {
   const { unitPriceEur, unitPriceUsd, unitPriceNative, fxRateToEur } = updates;
@@ -319,7 +323,18 @@ const resolveEditedPrice = async (
         "unitPriceEur is required to change the price",
       );
     }
-    return null;
+    const dayChanged =
+      updates.date !== undefined &&
+      toIsoDate(updates.date) !== toIsoDate(current.date);
+    if (current.priceSource !== "PROVIDER" || !dayChanged) return null;
+
+    const price = await fetchProviderPrice(current.asset, updates.date!);
+    if (!price) {
+      throw new InvestmentValidationError(
+        "Price unavailable from provider for the new date; provide unitPriceEur to enter it manually",
+      );
+    }
+    return price;
   }
 
   return completeManualPrice(
@@ -349,6 +364,7 @@ export const editUserInvestment = async ({
 }) => {
   const current = await prisma.investmentTransaction.findUnique({
     where: { id },
+    include: { asset: true },
   });
   if (!current || current.userId !== userId) return null;
 
@@ -357,7 +373,7 @@ export const editUserInvestment = async ({
   }
   if (updates.date) assertNotInFuture(updates.date);
 
-  // Resolved before the lock, because it can call the FX provider.
+  // Resolved before the lock, because it can call the price and FX providers.
   const price = await resolveEditedPrice(current, updates);
 
   return withUserTradeLock(prisma, userId, async (tx) => {
