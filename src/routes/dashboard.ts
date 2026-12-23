@@ -148,6 +148,11 @@ const getInvestmentDashboardOpts = {
             type: "object",
             properties: {
               totalInvestedEur: { type: "number" },
+              pricedCostBasisEur: {
+                type: "number",
+                description:
+                  "Cost of the holdings that have a price; compare it with currentValueEur",
+              },
               currentValueEur: { type: "number" },
               unrealizedGainEur: { type: "number" },
               unrealizedGainPct: { type: ["number", "null"] },
@@ -192,6 +197,7 @@ const getInvestmentDashboardOpts = {
                   enum: ["CRYPTO", "ETF", "COMMODITY"],
                 },
                 costBasisEur: { type: "number" },
+                pricedCostBasisEur: { type: "number" },
                 currentValueEur: { type: "number" },
                 unrealizedGainEur: { type: "number" },
               },

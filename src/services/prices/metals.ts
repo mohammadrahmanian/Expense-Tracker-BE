@@ -51,4 +51,5 @@ const getPrice = async (
 export const metalsProvider: PriceProviderClient = {
   getPrice,
   getCurrentPrices,
+  isConfigured: () => getPricesConfig().metalsApiKey !== null,
 };

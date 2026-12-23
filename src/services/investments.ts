@@ -6,10 +6,12 @@ import {
   Prisma,
   PrismaClient,
 } from "@prisma/client";
+import { captureException } from "@sentry/node";
 
 import { toAssetDto, toAssetRef } from "./assets";
 import { computeAssetPosition, runningQuantityNeverNegative } from "./holdings";
 import { getQuote } from "./prices";
+import { getFxRate } from "./prices/fx";
 
 const D = Prisma.Decimal;
 
@@ -71,36 +73,61 @@ type PriceSnapshot = {
   priceSource: "MANUAL" | "PROVIDER";
 };
 
-// Manual entry: the client provides unitPriceEur (the home-currency value that
-// everything downstream uses) and optionally the other snapshot fields. Missing
-// snapshot fields are filled best-effort without an FX call — the frontend
-// normally submits the full set it got from GET /assets/:id/quote.
-const resolvePriceSnapshot = async (
-  asset: Asset,
-  input: CreateInvestmentInput,
-): Promise<PriceSnapshot | null> => {
-  if (input.unitPriceEur !== undefined && input.unitPriceEur !== null) {
-    const nativeCurrency = input.nativeCurrency ?? asset.nativeCurrency;
-    const unitPriceEur = input.unitPriceEur;
-    const unitPriceUsd = input.unitPriceUsd ?? unitPriceEur;
+type ManualPrice = {
+  unitPriceEur: number;
+  nativeCurrency: string;
+  unitPriceUsd?: number;
+  unitPriceNative?: number;
+  fxRateToEur?: number;
+};
+
+// Manual entry: unitPriceEur is the home-currency value that everything
+// downstream uses. Fields the client left out are converted from it with the
+// FX rate of the trade date, never guessed.
+const completeManualPrice = async (
+  price: ManualPrice,
+  date: Date,
+): Promise<PriceSnapshot> => {
+  const { unitPriceEur, nativeCurrency } = price;
+  const fromEur = async (currency: string) =>
+    unitPriceEur * (await getFxRate("EUR", currency, date));
+
+  try {
+    const unitPriceUsd = price.unitPriceUsd ?? (await fromEur("USD"));
     const unitPriceNative =
-      input.unitPriceNative ??
-      (nativeCurrency === "EUR"
-        ? unitPriceEur
-        : nativeCurrency === "USD"
-          ? unitPriceUsd
-          : unitPriceEur);
-    const fxRateToEur =
-      input.fxRateToEur ??
-      (unitPriceNative > 0 ? unitPriceEur / unitPriceNative : 1);
+      price.unitPriceNative ??
+      (nativeCurrency === "USD" ? unitPriceUsd : await fromEur(nativeCurrency));
     return {
       unitPriceNative,
       nativeCurrency,
       unitPriceUsd,
       unitPriceEur,
-      fxRateToEur,
+      fxRateToEur: price.fxRateToEur ?? unitPriceEur / unitPriceNative,
       priceSource: "MANUAL",
     };
+  } catch (error) {
+    captureException(error, { level: "warning" });
+    throw new InvestmentValidationError(
+      "Exchange rate unavailable; provide unitPriceUsd and unitPriceNative too",
+    );
+  }
+};
+
+const resolvePriceSnapshot = async (
+  asset: Asset,
+  input: CreateInvestmentInput,
+): Promise<PriceSnapshot | null> => {
+  if (input.unitPriceEur !== undefined) {
+    return completeManualPrice(
+      {
+        unitPriceEur: input.unitPriceEur,
+        nativeCurrency: input.nativeCurrency ?? asset.nativeCurrency,
+        unitPriceUsd: input.unitPriceUsd,
+        unitPriceNative: input.unitPriceNative,
+        fxRateToEur: input.fxRateToEur,
+      },
+      input.date,
+    );
   }
 
   const quote = await getQuote(toAssetRef(asset), input.date);
@@ -115,6 +142,26 @@ const resolvePriceSnapshot = async (
   };
 };
 
+// One day of tolerance, because the user's time zone can be ahead of UTC.
+const assertNotInFuture = (date: Date) => {
+  if (date.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+    throw new InvestmentValidationError("date must not be in the future");
+  }
+};
+
+// Serializes a user's trade writes, so the holdings check and the write that
+// follows it cannot interleave with another request. NO KEY UPDATE does not
+// block inserts that only reference the user (e.g. expenses).
+const withUserTradeLock = <T>(
+  prisma: PrismaClient,
+  userId: string,
+  run: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> =>
+  prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
+    return run(tx);
+  });
+
 export const createUserInvestment = async ({
   prisma,
   userId,
@@ -127,6 +174,7 @@ export const createUserInvestment = async ({
   if (!(input.quantity > 0)) {
     throw new InvestmentValidationError("quantity must be greater than 0");
   }
+  assertNotInFuture(input.date);
 
   const asset = await prisma.asset.findUnique({ where: { id: input.assetId } });
   if (!asset || !asset.isActive) {
@@ -142,41 +190,43 @@ export const createUserInvestment = async ({
     );
   }
 
-  // Holdings must never go negative at any point in time (covers back-dated
-  // trades). Replay existing trades for this asset plus the new one.
-  const existing = await prisma.investmentTransaction.findMany({
-    where: { userId, assetId: input.assetId },
-    select: { side: true, date: true, quantity: true, createdAt: true },
-  });
-  const check = runningQuantityNeverNegative([
-    ...existing,
-    { side: input.side, date: input.date, quantity: input.quantity },
-  ]);
-  if (!check.ok) {
-    throw new InvestmentValidationError(
-      "Insufficient holdings: this trade would make the quantity held negative",
-    );
-  }
+  return withUserTradeLock(prisma, userId, async (tx) => {
+    // Holdings must never go negative at any point in time (covers back-dated
+    // trades). Replay existing trades for this asset plus the new one.
+    const existing = await tx.investmentTransaction.findMany({
+      where: { userId, assetId: input.assetId },
+      select: { side: true, date: true, quantity: true, createdAt: true },
+    });
+    const check = runningQuantityNeverNegative([
+      ...existing,
+      { side: input.side, date: input.date, quantity: input.quantity },
+    ]);
+    if (!check.ok) {
+      throw new InvestmentValidationError(
+        "Insufficient holdings: this trade would make the quantity held negative",
+      );
+    }
 
-  const created = await prisma.investmentTransaction.create({
-    data: {
-      side: input.side,
-      date: input.date,
-      quantity: input.quantity,
-      unitPriceNative: snapshot.unitPriceNative,
-      nativeCurrency: snapshot.nativeCurrency,
-      unitPriceUsd: snapshot.unitPriceUsd,
-      unitPriceEur: snapshot.unitPriceEur,
-      fxRateToEur: snapshot.fxRateToEur,
-      fees: input.fees ?? 0,
-      priceSource: snapshot.priceSource,
-      notes: input.notes ?? null,
-      user: { connect: { id: userId } },
-      asset: { connect: { id: input.assetId } },
-    },
-    include: { asset: true },
+    const created = await tx.investmentTransaction.create({
+      data: {
+        side: input.side,
+        date: input.date,
+        quantity: input.quantity,
+        unitPriceNative: snapshot.unitPriceNative,
+        nativeCurrency: snapshot.nativeCurrency,
+        unitPriceUsd: snapshot.unitPriceUsd,
+        unitPriceEur: snapshot.unitPriceEur,
+        fxRateToEur: snapshot.fxRateToEur,
+        fees: input.fees ?? 0,
+        priceSource: snapshot.priceSource,
+        notes: input.notes ?? null,
+        user: { connect: { id: userId } },
+        asset: { connect: { id: input.assetId } },
+      },
+      include: { asset: true },
+    });
+    return toInvestmentDto(created);
   });
-  return toInvestmentDto(created);
 };
 
 export const getUserInvestments = async ({
@@ -249,12 +299,39 @@ export type EditInvestmentInput = {
   quantity?: number;
   fees?: number;
   notes?: string | null;
-  // Price corrections (manual). Any provided field overrides the snapshot and
-  // flips priceSource to MANUAL.
+  // Price correction: requires unitPriceEur and flips priceSource to MANUAL.
   unitPriceEur?: number;
   unitPriceUsd?: number;
   unitPriceNative?: number;
   fxRateToEur?: number;
+};
+
+// EUR is the value that all totals use, so a price edit must include it. Fields
+// the client left out are converted again. Returns null when no price was sent.
+const resolveEditedPrice = async (
+  current: InvestmentTransaction,
+  updates: EditInvestmentInput,
+): Promise<PriceSnapshot | null> => {
+  const { unitPriceEur, unitPriceUsd, unitPriceNative, fxRateToEur } = updates;
+  if (unitPriceEur === undefined) {
+    if (unitPriceUsd ?? unitPriceNative ?? fxRateToEur) {
+      throw new InvestmentValidationError(
+        "unitPriceEur is required to change the price",
+      );
+    }
+    return null;
+  }
+
+  return completeManualPrice(
+    {
+      unitPriceEur,
+      nativeCurrency: current.nativeCurrency,
+      unitPriceUsd,
+      unitPriceNative,
+      fxRateToEur,
+    },
+    updates.date ?? current.date,
+  );
 };
 
 // Returns null when the trade doesn't exist or isn't owned by the user (the
@@ -270,71 +347,61 @@ export const editUserInvestment = async ({
   id: string;
   updates: EditInvestmentInput;
 }) => {
-  const existing = await prisma.investmentTransaction.findUnique({
+  const current = await prisma.investmentTransaction.findUnique({
     where: { id },
   });
-  if (!existing || existing.userId !== userId) return null;
+  if (!current || current.userId !== userId) return null;
 
   if (updates.quantity !== undefined && !(updates.quantity > 0)) {
     throw new InvestmentValidationError("quantity must be greater than 0");
   }
+  if (updates.date) assertNotInFuture(updates.date);
 
-  const newDate = updates.date ?? existing.date;
-  const newQuantity = updates.quantity ?? Number(existing.quantity);
+  // Resolved before the lock, because it can call the FX provider.
+  const price = await resolveEditedPrice(current, updates);
 
-  if (updates.date !== undefined || updates.quantity !== undefined) {
-    const others = await prisma.investmentTransaction.findMany({
-      where: { userId, assetId: existing.assetId, NOT: { id } },
-      select: { side: true, date: true, quantity: true, createdAt: true },
+  return withUserTradeLock(prisma, userId, async (tx) => {
+    // Read again under the lock: another request may have changed the trade.
+    const existing = await tx.investmentTransaction.findUnique({
+      where: { id },
     });
-    const check = runningQuantityNeverNegative([
-      ...others,
-      {
-        side: existing.side,
-        date: newDate,
-        quantity: newQuantity,
-        createdAt: existing.createdAt,
-      },
-    ]);
-    if (!check.ok) {
-      throw new InvestmentValidationError(
-        "This change would make the quantity held negative at some point",
-      );
+    if (!existing) return null;
+
+    if (updates.date !== undefined || updates.quantity !== undefined) {
+      const others = await tx.investmentTransaction.findMany({
+        where: { userId, assetId: existing.assetId, NOT: { id } },
+        select: { side: true, date: true, quantity: true, createdAt: true },
+      });
+      const check = runningQuantityNeverNegative([
+        ...others,
+        {
+          side: existing.side,
+          date: updates.date ?? existing.date,
+          quantity: updates.quantity ?? existing.quantity,
+          createdAt: existing.createdAt,
+        },
+      ]);
+      if (!check.ok) {
+        throw new InvestmentValidationError(
+          "This change would make the quantity held negative at some point",
+        );
+      }
     }
-  }
 
-  const priceEdited =
-    updates.unitPriceEur !== undefined ||
-    updates.unitPriceUsd !== undefined ||
-    updates.unitPriceNative !== undefined ||
-    updates.fxRateToEur !== undefined;
-
-  const data: Prisma.InvestmentTransactionUpdateInput = {
-    ...(updates.date !== undefined ? { date: updates.date } : {}),
-    ...(updates.quantity !== undefined ? { quantity: updates.quantity } : {}),
-    ...(updates.fees !== undefined ? { fees: updates.fees } : {}),
-    ...(updates.notes !== undefined ? { notes: updates.notes } : {}),
-    ...(updates.unitPriceEur !== undefined
-      ? { unitPriceEur: updates.unitPriceEur }
-      : {}),
-    ...(updates.unitPriceUsd !== undefined
-      ? { unitPriceUsd: updates.unitPriceUsd }
-      : {}),
-    ...(updates.unitPriceNative !== undefined
-      ? { unitPriceNative: updates.unitPriceNative }
-      : {}),
-    ...(updates.fxRateToEur !== undefined
-      ? { fxRateToEur: updates.fxRateToEur }
-      : {}),
-    ...(priceEdited ? { priceSource: "MANUAL" as const } : {}),
-  };
-
-  const updated = await prisma.investmentTransaction.update({
-    where: { id },
-    data,
-    include: { asset: true },
+    // Prisma leaves a column unchanged when its value is undefined.
+    const updated = await tx.investmentTransaction.update({
+      where: { id },
+      data: {
+        date: updates.date,
+        quantity: updates.quantity,
+        fees: updates.fees,
+        notes: updates.notes,
+        ...price,
+      },
+      include: { asset: true },
+    });
+    return toInvestmentDto(updated);
   });
-  return toInvestmentDto(updated);
 };
 
 // Result codes let the controller pick the right HTTP status.
@@ -347,22 +414,24 @@ export const deleteUserInvestment = async ({
   userId: string;
   id: string;
 }): Promise<"deleted" | "not_found" | "would_break_holdings"> => {
-  const existing = await prisma.investmentTransaction.findUnique({
-    where: { id },
-  });
-  if (!existing || existing.userId !== userId) return "not_found";
+  return withUserTradeLock(prisma, userId, async (tx) => {
+    const existing = await tx.investmentTransaction.findUnique({
+      where: { id },
+    });
+    if (!existing || existing.userId !== userId) return "not_found";
 
-  // Deleting a BUY may leave a later SELL unfunded — reject if so.
-  const others = await prisma.investmentTransaction.findMany({
-    where: { userId, assetId: existing.assetId, NOT: { id } },
-    select: { side: true, date: true, quantity: true, createdAt: true },
-  });
-  if (!runningQuantityNeverNegative(others).ok) {
-    return "would_break_holdings";
-  }
+    // Deleting a BUY may leave a later SELL unfunded — reject if so.
+    const others = await tx.investmentTransaction.findMany({
+      where: { userId, assetId: existing.assetId, NOT: { id } },
+      select: { side: true, date: true, quantity: true, createdAt: true },
+    });
+    if (!runningQuantityNeverNegative(others).ok) {
+      return "would_break_holdings";
+    }
 
-  await prisma.investmentTransaction.delete({ where: { id } });
-  return "deleted";
+    await tx.investmentTransaction.delete({ where: { id } });
+    return "deleted";
+  });
 };
 
 // Portfolio dashboard: per-asset FIFO positions rolled up to EUR totals plus
@@ -388,6 +457,8 @@ export const getInvestmentDashboard = async ({
   }
 
   let totalCostBasis = new D(0);
+  // Cost of only the holdings that have a price, so gains compare like with like.
+  let pricedCostBasis = new D(0);
   let totalCurrentValue = new D(0);
   let totalRealized = new D(0);
   let totalUnrealized = new D(0);
@@ -397,6 +468,7 @@ export const getInvestmentDashboard = async ({
     AssetClass,
     {
       costBasisEur: Prisma.Decimal;
+      pricedCostBasisEur: Prisma.Decimal;
       currentValueEur: Prisma.Decimal;
       unrealizedGainEur: Prisma.Decimal;
     }
@@ -420,6 +492,7 @@ export const getInvestmentDashboard = async ({
     totalRealized = totalRealized.plus(position.realizedGainEur);
 
     if (position.currentValueEur != null) {
+      pricedCostBasis = pricedCostBasis.plus(position.costBasisEur);
       totalCurrentValue = totalCurrentValue.plus(position.currentValueEur);
       totalUnrealized = totalUnrealized.plus(position.unrealizedGainEur!);
     } else if (position.quantityHeld.gt(0)) {
@@ -429,6 +502,7 @@ export const getInvestmentDashboard = async ({
 
     const classAgg = byClass.get(asset.assetClass) ?? {
       costBasisEur: new D(0),
+      pricedCostBasisEur: new D(0),
       currentValueEur: new D(0),
       unrealizedGainEur: new D(0),
     };
@@ -437,6 +511,9 @@ export const getInvestmentDashboard = async ({
       // Only count valuation for priced holdings, so unrealized stays
       // consistent with the summary (an unpriced holding contributes 0, not a
       // spurious -costBasis).
+      classAgg.pricedCostBasisEur = classAgg.pricedCostBasisEur.plus(
+        position.costBasisEur,
+      );
       classAgg.currentValueEur = classAgg.currentValueEur.plus(
         position.currentValueEur,
       );
@@ -459,10 +536,11 @@ export const getInvestmentDashboard = async ({
   return {
     summary: {
       totalInvestedEur: Number(totalCostBasis),
+      pricedCostBasisEur: Number(pricedCostBasis),
       currentValueEur: Number(totalCurrentValue),
       unrealizedGainEur: Number(totalUnrealized),
-      unrealizedGainPct: totalCostBasis.gt(0)
-        ? Number(totalUnrealized.div(totalCostBasis).times(100))
+      unrealizedGainPct: pricedCostBasis.gt(0)
+        ? Number(totalUnrealized.div(pricedCostBasis).times(100))
         : null,
       realizedGainEur: Number(totalRealized),
       valuationComplete,
@@ -471,6 +549,7 @@ export const getInvestmentDashboard = async ({
     byClass: [...byClass.entries()].map(([assetClass, agg]) => ({
       assetClass,
       costBasisEur: Number(agg.costBasisEur),
+      pricedCostBasisEur: Number(agg.pricedCostBasisEur),
       currentValueEur: Number(agg.currentValueEur),
       unrealizedGainEur: Number(agg.unrealizedGainEur),
     })),

@@ -1,5 +1,7 @@
 // Small shared helpers for the price providers.
 
+import { AssetRef, NativePrice, PriceErrorHandler } from "./types";
+
 export const fetchJson = async <T>(
   url: string,
   opts: { timeoutMs?: number; headers?: Record<string, string> } = {},
@@ -35,3 +37,22 @@ export const formatDdMmYyyy = (date: Date): string => {
 };
 
 export const toIsoDate = (date: Date): string => date.toISOString().slice(0, 10);
+
+// Current prices for providers without a batch endpoint. A failed asset is
+// reported and skipped, so it does not discard the prices of the others.
+export const getPricesOneByOne = async (
+  assets: AssetRef[],
+  getPrice: (asset: AssetRef) => Promise<NativePrice | null>,
+  onError?: PriceErrorHandler,
+): Promise<Map<string, NativePrice>> => {
+  const map = new Map<string, NativePrice>();
+  for (const asset of assets) {
+    try {
+      const price = await getPrice(asset);
+      if (price) map.set(asset.id, price);
+    } catch (error) {
+      onError?.(asset.id, error);
+    }
+  }
+  return map;
+};

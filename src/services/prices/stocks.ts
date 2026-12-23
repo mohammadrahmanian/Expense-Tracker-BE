@@ -5,9 +5,18 @@
 
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, isToday, toIsoDate } from "./util";
+import { fetchJson, getPricesOneByOne, isToday, toIsoDate } from "./util";
 
 const BASE = "https://api.twelvedata.com";
+
+// Twelve Data can report an error (e.g. a used-up quota) with HTTP status 200.
+const fetchTwelveData = async <T>(url: string): Promise<T> => {
+  const data = await fetchJson<T & { status?: string; message?: string }>(url);
+  if (data.status === "error") {
+    throw new Error(`Twelve Data error: ${data.message ?? "unknown"}`);
+  }
+  return data;
+};
 
 const getPrice = async (
   asset: AssetRef,
@@ -18,7 +27,7 @@ const getPrice = async (
 
   if (!date || isToday(date)) {
     const url = `${BASE}/price?symbol=${encodeURIComponent(asset.providerRef)}&apikey=${key}`;
-    const data = await fetchJson<{ price?: string }>(url);
+    const data = await fetchTwelveData<{ price?: string }>(url);
     const price = data.price ? Number(data.price) : NaN;
     if (!Number.isFinite(price)) return null;
     return { priceNative: price, currency: asset.nativeCurrency };
@@ -26,25 +35,16 @@ const getPrice = async (
 
   const day = toIsoDate(date);
   const url = `${BASE}/time_series?symbol=${encodeURIComponent(asset.providerRef)}&interval=1day&start_date=${day}&end_date=${day}&apikey=${key}`;
-  const data = await fetchJson<{ values?: { close: string }[] }>(url);
+  const data = await fetchTwelveData<{ values?: { close: string }[] }>(url);
   const close = data.values?.[0]?.close;
   const price = close ? Number(close) : NaN;
   if (!Number.isFinite(price)) return null;
   return { priceNative: price, currency: asset.nativeCurrency };
 };
 
-const getCurrentPrices = async (
-  assets: AssetRef[],
-): Promise<Map<string, NativePrice>> => {
-  const map = new Map<string, NativePrice>();
-  for (const asset of assets) {
-    const price = await getPrice(asset);
-    if (price) map.set(asset.id, price);
-  }
-  return map;
-};
-
 export const stocksProvider: PriceProviderClient = {
   getPrice,
-  getCurrentPrices,
+  getCurrentPrices: (assets, onError) =>
+    getPricesOneByOne(assets, getPrice, onError),
+  isConfigured: () => getPricesConfig().twelveDataApiKey !== null,
 };

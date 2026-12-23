@@ -2,6 +2,8 @@
 // rest of the app uses: getQuote (create flow + /assets/:id/quote) and
 // refreshAssetPrices (cron). Providers are swappable behind AssetRef["provider"].
 
+import { captureException } from "@sentry/node";
+
 import { coingeckoProvider } from "./coingecko";
 import { toUsdEur } from "./fx";
 import { metalsProvider } from "./metals";
@@ -10,6 +12,7 @@ import { yahooProvider } from "./yahoo";
 import {
   AssetRef,
   NativePrice,
+  PriceErrorHandler,
   PriceProviderClient,
   PriceQuote,
 } from "./types";
@@ -64,7 +67,11 @@ export const getQuote = async (
     const native = await providers[asset.provider].getPrice(asset, date);
     if (!native) return null;
     return await normalize(native, date);
-  } catch {
+  } catch (error) {
+    captureException(error, {
+      level: "warning",
+      tags: { assetId: asset.id, provider: asset.provider },
+    });
     return null;
   }
 };
@@ -77,9 +84,14 @@ export type LatestPrice = { native: number; usd: number; eur: number };
 // must not abort the whole refresh.
 export const refreshAssetPrices = async (
   assets: AssetRef[],
-  onError?: (assetId: string, error: unknown) => void,
+  onError?: PriceErrorHandler,
 ): Promise<Map<string, LatestPrice>> => {
   const result = new Map<string, LatestPrice>();
+  const failed = new Set<string>();
+  const reportError: PriceErrorHandler = (assetId, error) => {
+    failed.add(assetId);
+    onError?.(assetId, error);
+  };
 
   const byProvider = new Map<AssetRef["provider"], AssetRef[]>();
   for (const asset of assets) {
@@ -89,16 +101,25 @@ export const refreshAssetPrices = async (
   }
 
   for (const [providerName, list] of byProvider) {
+    const provider = providers[providerName];
+    // A missing API key is a supported setup (manual entry), not a failure.
+    if (provider.isConfigured?.() === false) continue;
+
     let natives: Map<string, NativePrice>;
     try {
-      natives = await providers[providerName].getCurrentPrices(list);
+      natives = await provider.getCurrentPrices(list, reportError);
     } catch (error) {
-      for (const asset of list) onError?.(asset.id, error);
+      for (const asset of list) reportError(asset.id, error);
       continue;
     }
     for (const asset of list) {
       const native = natives.get(asset.id);
-      if (!native) continue;
+      if (!native) {
+        if (!failed.has(asset.id)) {
+          reportError(asset.id, new Error(`${providerName} returned no price`));
+        }
+        continue;
+      }
       try {
         const quote = await normalize(native);
         result.set(asset.id, {
@@ -107,7 +128,7 @@ export const refreshAssetPrices = async (
           eur: quote.unitPriceEur,
         });
       } catch (error) {
-        onError?.(asset.id, error);
+        reportError(asset.id, error);
       }
     }
   }

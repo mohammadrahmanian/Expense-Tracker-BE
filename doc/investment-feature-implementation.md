@@ -76,15 +76,22 @@ All under `/api`, all auth-guarded.
   `fromDate`, `toDate`) → `{ items, total, count }`.
 - `GET /investments/:id`.
 - `POST /investments` (required `assetId`, `side`, `date`, `quantity`). If
-  `unitPriceEur` is present ⇒ `priceSource=MANUAL` and the other snapshot fields
-  are filled best-effort; otherwise the server fetches (`PROVIDER`). SELL
+  `unitPriceEur` is present ⇒ `priceSource=MANUAL` and the missing snapshot
+  fields are converted with the FX rate of the trade date (400 if no rate is
+  available); otherwise the server fetches (`PROVIDER`). Prices must be positive,
+  and dates cannot be in the future. SELL
   rejected (400) if it would make holdings negative at any point in time.
 - `PUT /investments/:id` — edits `date`/`quantity`/`fees`/`notes`/price fields;
-  re-validates the FIFO timeline; price edits flip `priceSource=MANUAL`.
+  re-validates the FIFO timeline; price edits flip `priceSource=MANUAL` and
+  must include `unitPriceEur`; the other price fields are converted again if they
+  are not sent.
 - `DELETE /investments/:id` — 404 on ownership mismatch, 400 if deleting a buy
   would leave a later sell unfunded, else 204.
+- Create, edit and delete lock the user row, so parallel requests cannot make
+  the holdings negative.
 - `GET /dashboard/investments` → `{ summary, holdings[], byClass[] }`, all EUR:
-  `summary` = total invested, current value, unrealized gain (abs + %), realized
+  `summary` = total invested, `pricedCostBasisEur` (cost of the holdings that
+  have a price; the gain % is based on it), current value, unrealized gain (abs + %), realized
   gain, `valuationComplete`; `holdings` per asset; `byClass` per asset class.
 
 ## Cron

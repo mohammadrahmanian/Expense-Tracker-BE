@@ -6,7 +6,7 @@
 // "IWDA.AS").
 
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, isToday, toIsoDate } from "./util";
+import { fetchJson, getPricesOneByOne, isToday, toIsoDate } from "./util";
 
 const BASE = "https://query1.finance.yahoo.com/v8/finance/chart";
 const HEADERS = { "User-Agent": "Mozilla/5.0" };
@@ -54,18 +54,8 @@ const getPrice = async (
   return toNativePrice(close, result?.meta?.currency ?? asset.nativeCurrency);
 };
 
-const getCurrentPrices = async (
-  assets: AssetRef[],
-): Promise<Map<string, NativePrice>> => {
-  const map = new Map<string, NativePrice>();
-  for (const asset of assets) {
-    const price = await getPrice(asset);
-    if (price) map.set(asset.id, price);
-  }
-  return map;
-};
-
 export const yahooProvider: PriceProviderClient = {
   getPrice,
-  getCurrentPrices,
+  getCurrentPrices: (assets, onError) =>
+    getPricesOneByOne(assets, getPrice, onError),
 };

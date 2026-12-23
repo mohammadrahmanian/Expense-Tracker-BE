@@ -8,14 +8,28 @@ import {
   getInvestments,
 } from "../controllers/investments";
 
+// The limits match the database columns: a smaller value would be stored as 0,
+// and a larger one would overflow. They also reject null, which Fastify turns
+// into 0 before it validates.
+const price = { type: "number", minimum: 1e-8, maximum: 1e12 };
+const quantity = { type: "number", minimum: 1e-18, maximum: 1e15 };
+const fees = { type: "number", minimum: 0, maximum: 1e12 };
+const date = {
+  type: "string",
+  anyOf: [
+    { type: "string", format: "date" },
+    { type: "string", format: "date-time" },
+  ],
+};
+
 // Optional price fields shared by create/edit bodies. When unitPriceEur is
 // present the trade is a manual entry; otherwise the server fetches the price.
 const priceProps = {
-  unitPriceEur: { type: "number" },
-  unitPriceUsd: { type: "number" },
-  unitPriceNative: { type: "number" },
-  nativeCurrency: { type: "string" },
-  fxRateToEur: { type: "number" },
+  unitPriceEur: price,
+  unitPriceUsd: price,
+  unitPriceNative: price,
+  nativeCurrency: { type: "string", pattern: "^[A-Z]{3}$" },
+  fxRateToEur: price,
 };
 
 const getInvestmentsOpts = {
@@ -68,9 +82,9 @@ const createInvestmentOpts = {
       properties: {
         assetId: { type: "string" },
         side: { type: "string", enum: ["BUY", "SELL"] },
-        date: { type: "string" },
-        quantity: { type: "number", exclusiveMinimum: 0 },
-        fees: { type: "number", minimum: 0 },
+        date,
+        quantity,
+        fees,
         notes: { type: "string" },
         ...priceProps,
       },
@@ -90,9 +104,9 @@ const editInvestmentOpts = {
     body: {
       type: "object",
       properties: {
-        date: { type: "string" },
-        quantity: { type: "number", exclusiveMinimum: 0 },
-        fees: { type: "number", minimum: 0 },
+        date,
+        quantity,
+        fees,
         notes: { type: "string" },
         ...priceProps,
       },

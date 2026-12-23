@@ -28,12 +28,20 @@ export type PriceQuote = {
   source: "PROVIDER";
 };
 
+export type PriceErrorHandler = (assetId: string, error: unknown) => void;
+
 export interface PriceProviderClient {
   // Current (date omitted/today) or historical native-currency price for one
   // asset. Returns null when the provider can't price it (e.g. missing API key,
   // unsupported historical date) — callers fall back to manual entry.
   getPrice(asset: AssetRef, date?: Date): Promise<NativePrice | null>;
   // Batch current prices, keyed by asset id. Providers that support batching
-  // (CoinGecko, metals) do it in one call; others loop.
-  getCurrentPrices(assets: AssetRef[]): Promise<Map<string, NativePrice>>;
+  // (CoinGecko, metals) do it in one call; others loop and report each failed
+  // asset via onError, so the other assets still get a price.
+  getCurrentPrices(
+    assets: AssetRef[],
+    onError?: PriceErrorHandler,
+  ): Promise<Map<string, NativePrice>>;
+  // False when a required API key is missing. Omitted when no key is required.
+  isConfigured?(): boolean;
 }
