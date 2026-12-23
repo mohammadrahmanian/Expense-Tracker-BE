@@ -1,0 +1,22 @@
+export const investmentSchema = {
+  $id: "investmentSchema",
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    assetId: { type: "string" },
+    side: { type: "string", enum: ["BUY", "SELL"] },
+    date: { type: "string" },
+    quantity: { type: "number" },
+    unitPriceNative: { type: "number" },
+    nativeCurrency: { type: "string" },
+    unitPriceUsd: { type: "number" },
+    unitPriceEur: { type: "number" },
+    fxRateToEur: { type: "number" },
+    fees: { type: "number" },
+    priceSource: { type: "string", enum: ["MANUAL", "PROVIDER"] },
+    notes: { type: ["string", "null"] },
+    createdAt: { type: "string" },
+    updatedAt: { type: "string" },
+    asset: { $ref: "assetSchema#" },
+  },
+};

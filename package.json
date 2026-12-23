@@ -10,7 +10,8 @@
     "start": "node dist/app.js",
     "test": "vitest --watch",
     "dev": "tsx --watch app.ts",
-    "build": "tsup ./app.ts --format esm --out-dir dist --platform node --clean"
+    "build": "tsup ./app.ts --format esm --out-dir dist --platform node --clean",
+    "db:seed:assets": "tsx prisma/seed-assets.ts"
   },
   "type": "module",
   "keywords": [],

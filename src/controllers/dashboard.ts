@@ -2,6 +2,7 @@ import { captureException } from "@sentry/node";
 import { FastifyReply, FastifyRequest } from "fastify";
 
 import { getDashboardStats as getDashboardStatsForUser } from "../services/dashboard";
+import { getInvestmentDashboard as getInvestmentDashboardForUser } from "../services/investments";
 import { getUserDashboardReports } from "../services/reports";
 
 export const getDashboardStats = async (
@@ -69,6 +70,24 @@ export const getDashboardReports = async (
   } catch (e: unknown) {
     req.log.error("Error fetching dashboard reports:", e);
     captureException(e);
+    return reply.status(500).send({ error: "Internal Server Error" });
+  }
+};
+
+export const getInvestmentDashboard = async (
+  req: FastifyRequest,
+  reply: FastifyReply
+) => {
+  try {
+    const { user, server } = req;
+    const data = await getInvestmentDashboardForUser({
+      prisma: server.prisma,
+      userId: user.id,
+    });
+    return reply.send(data);
+  } catch (error: unknown) {
+    req.log.error("Error fetching investment dashboard:", error);
+    captureException(error);
     return reply.status(500).send({ error: "Internal Server Error" });
   }
 };

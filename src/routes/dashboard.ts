@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import {
   getDashboardReports,
   getDashboardStats,
+  getInvestmentDashboard,
 } from "../controllers/dashboard";
 
 const getDashboardStatsOpts = {
@@ -137,6 +138,73 @@ const getDashboardReportsOpts = {
   handler: getDashboardReports,
 };
 
+const getInvestmentDashboardOpts = {
+  schema: {
+    response: {
+      200: {
+        type: "object",
+        properties: {
+          summary: {
+            type: "object",
+            properties: {
+              totalInvestedEur: { type: "number" },
+              currentValueEur: { type: "number" },
+              unrealizedGainEur: { type: "number" },
+              unrealizedGainPct: { type: ["number", "null"] },
+              realizedGainEur: { type: "number" },
+              valuationComplete: {
+                type: "boolean",
+                description:
+                  "False when some held assets have no cached price yet",
+              },
+            },
+          },
+          holdings: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                assetId: { type: "string" },
+                symbol: { type: "string" },
+                name: { type: "string" },
+                assetClass: {
+                  type: "string",
+                  enum: ["CRYPTO", "ETF", "COMMODITY"],
+                },
+                quantity: { type: "number" },
+                averageCostEur: { type: ["number", "null"] },
+                costBasisEur: { type: "number" },
+                latestPriceEur: { type: ["number", "null"] },
+                currentValueEur: { type: ["number", "null"] },
+                unrealizedGainEur: { type: ["number", "null"] },
+                unrealizedGainPct: { type: ["number", "null"] },
+                realizedGainEur: { type: "number" },
+              },
+            },
+          },
+          byClass: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                assetClass: {
+                  type: "string",
+                  enum: ["CRYPTO", "ETF", "COMMODITY"],
+                },
+                costBasisEur: { type: "number" },
+                currentValueEur: { type: "number" },
+                unrealizedGainEur: { type: "number" },
+              },
+            },
+          },
+        },
+      },
+      500: { $ref: "errorSchema#" },
+    },
+  },
+  handler: getInvestmentDashboard,
+};
+
 export const dashboardRoutes = (fastify: FastifyInstance, options, done) => {
   fastify.get("/dashboard/stats", {
     ...getDashboardStatsOpts,
@@ -145,6 +213,11 @@ export const dashboardRoutes = (fastify: FastifyInstance, options, done) => {
 
   fastify.get("/dashboard/reports", {
     ...getDashboardReportsOpts,
+    preHandler: fastify.auth([fastify.verifyToken]),
+  });
+
+  fastify.get("/dashboard/investments", {
+    ...getInvestmentDashboardOpts,
     preHandler: fastify.auth([fastify.verifyToken]),
   });
 
