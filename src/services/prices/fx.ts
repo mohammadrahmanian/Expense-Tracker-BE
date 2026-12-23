@@ -1,7 +1,3 @@
-// FX rates via Frankfurter (ECB reference rates, free, no API key).
-// https://www.frankfurter.app — supports EUR/USD and other major currencies.
-// Weekends/holidays resolve to the most recent business day's rate.
-
 import { fetchJson, toIsoDate } from "./util";
 
 const BASE = "https://api.frankfurter.app";
@@ -22,8 +18,6 @@ export const getFxRate = async (
   return rate;
 };
 
-// Convert a native-currency price to USD and EUR, returning the native->EUR
-// rate used (for audit). One fetch per target; from===to short-circuits to 1.
 export const toUsdEur = async (
   priceNative: number,
   nativeCurrency: string,

@@ -22,8 +22,6 @@ const date = {
   ],
 };
 
-// Optional price fields shared by create/edit bodies. When unitPriceEur is
-// present the trade is a manual entry; otherwise the server fetches the price.
 const priceProps = {
   unitPriceEur: price,
   unitPriceUsd: price,

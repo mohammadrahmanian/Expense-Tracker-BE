@@ -1,16 +1,9 @@
-// Commodity / precious-metal prices via metals.dev (requires METALS_API_KEY).
-// providerRef is the metal name (e.g. "gold", "silver"). Priced in USD per troy
-// ounce; index.ts converts to EUR via fx.ts. The free tier serves current
-// prices only, so historical requests return null (fall back to manual entry).
-// https://metals.dev/
-
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
 import { fetchJson, isToday } from "./util";
 
 const BASE = "https://api.metals.dev/v1";
 
-// One call returns every metal, so cache it per invocation.
 const fetchLatestMetals = async (
   key: string,
 ): Promise<Record<string, number>> => {

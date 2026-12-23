@@ -1,15 +1,9 @@
-// Crypto prices via CoinGecko (free, no API key). providerRef is the CoinGecko
-// coin id (e.g. "bitcoin"). Returns USD and EUR directly, so no FX call needed.
-// https://docs.coingecko.com/reference/introduction
-
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
 import { fetchJson, formatDdMmYyyy, isToday } from "./util";
 
 const BASE = "https://api.coingecko.com/api/v3";
 
-// A demo API key (optional) is sent as a header; it lifts the historical
-// endpoint's 401 and raises rate limits.
 const authHeaders = (): Record<string, string> => {
   const key = getPricesConfig().coingeckoApiKey;
   return key ? { "x-cg-demo-api-key": key } : {};

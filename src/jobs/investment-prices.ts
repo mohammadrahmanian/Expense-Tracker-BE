@@ -5,10 +5,6 @@ import { FastifyBaseLogger } from "fastify";
 import { toAssetRef } from "../services/assets";
 import { refreshAssetPrices } from "../services/prices";
 
-// Cron body: refresh the cached latest price on every active asset. A per-asset
-// or per-provider failure is reported to Sentry and skipped so one bad asset or
-// down provider never aborts the whole refresh (mirrors the recurring
-// transactions job).
 export const refreshInvestmentPrices = async ({
   prisma,
   log,

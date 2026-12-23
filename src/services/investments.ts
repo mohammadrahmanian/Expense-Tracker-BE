@@ -16,7 +16,6 @@ import { toIsoDate } from "./prices/util";
 
 const D = Prisma.Decimal;
 
-// Thrown for user-input problems the controller should surface as 400.
 class InvestmentValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -56,8 +55,6 @@ export type CreateInvestmentInput = {
   quantity: number;
   fees?: number;
   notes?: string | null;
-  // Optional price fields. If unitPriceEur is present the trade is treated as a
-  // manual entry; otherwise the price is fetched from the provider.
   unitPriceEur?: number;
   unitPriceUsd?: number;
   unitPriceNative?: number;
@@ -82,9 +79,6 @@ type ManualPrice = {
   fxRateToEur?: number;
 };
 
-// Manual entry: unitPriceEur is the home-currency value that everything
-// downstream uses. Fields the client left out are converted from it with the
-// FX rate of the trade date, never guessed.
 const completeManualPrice = async (
   price: ManualPrice,
   date: Date,
@@ -193,8 +187,6 @@ export const createUserInvestment = async ({
   }
 
   return withUserTradeLock(prisma, userId, async (tx) => {
-    // Holdings must never go negative at any point in time (covers back-dated
-    // trades). Replay existing trades for this asset plus the new one.
     const existing = await tx.investmentTransaction.findMany({
       where: { userId, assetId: input.assetId },
       select: { side: true, date: true, quantity: true, createdAt: true },
@@ -301,17 +293,12 @@ export type EditInvestmentInput = {
   quantity?: number;
   fees?: number;
   notes?: string | null;
-  // Price correction: requires unitPriceEur and flips priceSource to MANUAL.
   unitPriceEur?: number;
   unitPriceUsd?: number;
   unitPriceNative?: number;
   fxRateToEur?: number;
 };
 
-// EUR is the value that all totals use, so a price edit must include it. Fields
-// the client left out are converted again. A provider price belongs to its day,
-// so moving the trade to another day fetches it again. Returns null when the
-// stored price stays valid.
 const resolveEditedPrice = async (
   current: InvestmentTransaction & { asset: Asset },
   updates: EditInvestmentInput,
@@ -349,8 +336,6 @@ const resolveEditedPrice = async (
   );
 };
 
-// Returns null when the trade doesn't exist or isn't owned by the user (the
-// controller maps that to 404, matching editTransaction).
 export const editUserInvestment = async ({
   prisma,
   userId,
@@ -404,7 +389,6 @@ export const editUserInvestment = async ({
       }
     }
 
-    // Prisma leaves a column unchanged when its value is undefined.
     const updated = await tx.investmentTransaction.update({
       where: { id },
       data: {
@@ -420,7 +404,6 @@ export const editUserInvestment = async ({
   });
 };
 
-// Result codes let the controller pick the right HTTP status.
 export const deleteUserInvestment = async ({
   prisma,
   userId,
@@ -436,7 +419,6 @@ export const deleteUserInvestment = async ({
     });
     if (!existing || existing.userId !== userId) return "not_found";
 
-    // Deleting a BUY may leave a later SELL unfunded — reject if so.
     const others = await tx.investmentTransaction.findMany({
       where: { userId, assetId: existing.assetId, NOT: { id } },
       select: { side: true, date: true, quantity: true, createdAt: true },
@@ -450,8 +432,6 @@ export const deleteUserInvestment = async ({
   });
 };
 
-// Portfolio dashboard: per-asset FIFO positions rolled up to EUR totals plus
-// per-class breakdown. All money is in the home currency (EUR).
 export const getInvestmentDashboard = async ({
   prisma,
   userId,
@@ -473,7 +453,6 @@ export const getInvestmentDashboard = async ({
   }
 
   let totalCostBasis = new D(0);
-  // Cost of only the holdings that have a price, so gains compare like with like.
   let pricedCostBasis = new D(0);
   let totalCurrentValue = new D(0);
   let totalRealized = new D(0);
@@ -512,7 +491,6 @@ export const getInvestmentDashboard = async ({
       totalCurrentValue = totalCurrentValue.plus(position.currentValueEur);
       totalUnrealized = totalUnrealized.plus(position.unrealizedGainEur!);
     } else if (position.quantityHeld.gt(0)) {
-      // Held units we can't value yet (no cached price) — flag it.
       valuationComplete = false;
     }
 
@@ -524,9 +502,6 @@ export const getInvestmentDashboard = async ({
     };
     classAgg.costBasisEur = classAgg.costBasisEur.plus(position.costBasisEur);
     if (position.currentValueEur != null) {
-      // Only count valuation for priced holdings, so unrealized stays
-      // consistent with the summary (an unpriced holding contributes 0, not a
-      // spurious -costBasis).
       classAgg.pricedCostBasisEur = classAgg.pricedCostBasisEur.plus(
         position.costBasisEur,
       );
@@ -539,7 +514,6 @@ export const getInvestmentDashboard = async ({
     }
     byClass.set(asset.assetClass, classAgg);
 
-    // Skip fully-exited assets (no holdings, no realized gain) to keep the list tidy.
     if (position.quantityHeld.gt(0) || !position.realizedGainEur.isZero()) {
       holdings.push(buildHoldingDto(asset, position));
     }

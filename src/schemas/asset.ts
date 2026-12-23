@@ -20,8 +20,6 @@ export const assetSchema = {
   },
 };
 
-// Response for GET /assets/:id/quote — a suggested price the client can accept
-// or override before creating an investment.
 export const assetQuoteSchema = {
   $id: "assetQuoteSchema",
   type: "object",

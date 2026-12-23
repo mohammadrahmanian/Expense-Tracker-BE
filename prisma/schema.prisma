@@ -143,9 +143,6 @@ enum BudgetPeriod {
   YEARLY
 }
 
-// Global, curated reference data shared by all users: one row per tradable
-// asset (e.g. BTC, an ETF, gold). Not user-owned. The cron price job writes the
-// cached latest* fields so the dashboard read path never calls a provider/FX.
 model Asset {
   id             String        @id @default(cuid())
   symbol         String // e.g. "BTC", "VWCE", "XAU"
@@ -169,9 +166,6 @@ model Asset {
   @@index([assetClass])
 }
 
-// A per-user buy or sell "lot". Unit prices are snapshotted at trade time in
-// the asset's native currency plus USD and EUR (home currency). Holdings and
-// gain/loss are derived from these rows (FIFO), never stored.
 model InvestmentTransaction {
   id              String         @id @default(cuid())
   userId          String

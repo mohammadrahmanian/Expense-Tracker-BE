@@ -55,9 +55,6 @@ export const listAssets = async ({
   return assets.map(toAssetDto);
 };
 
-// Hybrid-fetch endpoint backing: returns a suggested price for the asset on the
-// given date (historical if past, current otherwise). `available: false` means
-// the provider couldn't price it and the user should enter it manually.
 export const getAssetQuote = async ({
   prisma,
   id,

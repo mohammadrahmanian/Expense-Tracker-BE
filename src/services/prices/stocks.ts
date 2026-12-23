@@ -1,8 +1,3 @@
-// ETF / stock prices via Twelve Data (free tier, requires TWELVE_DATA_API_KEY).
-// providerRef is the ticker (e.g. "VWCE", "AAPL"). Returns the price in the
-// asset's native currency; index.ts converts to USD/EUR via fx.ts.
-// https://twelvedata.com/docs
-
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
 import { fetchJson, getPricesOneByOne, isToday, toIsoDate } from "./util";

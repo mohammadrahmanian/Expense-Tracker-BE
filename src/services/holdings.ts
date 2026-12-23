@@ -1,15 +1,8 @@
 import { Prisma } from "@prisma/client";
 
-// FIFO cost-basis engine for a single asset. Pure and side-effect free so it
-// can be unit-tested in isolation and reused by both the write path (sell
-// validation) and the dashboard. Money math is done in Prisma.Decimal
-// (decimal.js) to avoid floating-point drift on currency values.
-
 const D = Prisma.Decimal;
 type DecimalInput = Prisma.Decimal | number | string;
 
-// The minimum needed to replay the quantity-held timeline (the non-negative
-// guard). Cost-basis math additionally needs unitPriceEur/fees (PositionInput).
 export type TimelineInput = {
   side: "BUY" | "SELL";
   date: Date;
@@ -24,10 +17,10 @@ export type PositionInput = TimelineInput & {
 
 export type AssetPosition = {
   quantityHeld: Prisma.Decimal;
-  costBasisEur: Prisma.Decimal; // cost of the lots still held
-  averageCostEur: Prisma.Decimal | null; // per-unit cost of remaining lots
-  realizedGainEur: Prisma.Decimal; // summed across all sells
-  currentValueEur: Prisma.Decimal | null; // requires latestPriceEur
+  costBasisEur: Prisma.Decimal;
+  averageCostEur: Prisma.Decimal | null;
+  realizedGainEur: Prisma.Decimal;
+  currentValueEur: Prisma.Decimal | null;
   unrealizedGainEur: Prisma.Decimal | null;
   unrealizedGainPct: number | null;
 };
@@ -46,7 +39,6 @@ export const computeAssetPosition = (
   latestPriceEur?: DecimalInput | null,
 ): AssetPosition => {
   const sorted = [...transactions].sort(compareForFifo);
-  // FIFO queue of open lots (oldest first).
   const lots: { qty: Prisma.Decimal; costPerUnit: Prisma.Decimal }[] = [];
   let realizedGainEur = new D(0);
 
@@ -57,13 +49,11 @@ export const computeAssetPosition = (
 
     if (tx.side === "BUY") {
       if (qty.lte(0)) continue;
-      // Buy fees increase cost basis, spread across the units bought.
       const totalCost = qty.times(priceEur).plus(fees);
       lots.push({ qty, costPerUnit: totalCost.div(qty) });
       continue;
     }
 
-    // SELL: proceeds net of fees, matched against oldest lots first.
     const proceeds = qty.times(priceEur).minus(fees);
     let remaining = qty;
     let consumedCost = new D(0);
@@ -113,9 +103,6 @@ export const computeAssetPosition = (
   };
 };
 
-// Guard for the write path: replaying the timeline in date order, the running
-// quantity held must never go negative (you cannot sell what you do not hold at
-// that point in time). Covers back-dated buys/sells and edits/deletes.
 export const runningQuantityNeverNegative = (
   transactions: TimelineInput[],
 ): { ok: boolean; firstNegativeAt: Date | null } => {

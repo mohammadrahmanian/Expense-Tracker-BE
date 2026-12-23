@@ -1,13 +1,6 @@
 import { AssetClass, Prisma, PrismaClient } from "@prisma/client";
 
-// Standalone, idempotent seed for the global (shared) asset catalog. Assets are
-// not per-user. Each deployment runs this after the migrations. Existing assets are
-// matched by (symbol, assetClass) so re-running is safe and re-pointing an
-// asset to a different price provider updates the row in place, keeping its id
-// (and any transactions referencing it) stable. isActive is left alone, so an
-// asset that was disabled in the database stays disabled.
-//
-//   npm run db:seed:assets
+// npm run db:seed:assets
 
 const prisma = new PrismaClient();
 
