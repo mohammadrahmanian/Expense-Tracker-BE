@@ -69,7 +69,6 @@ This is a **Fastify-based Node.js backend service** for an expense tracking appl
     │   └── prisma.ts            # Prisma plugin
     ├── utils/                     # Utility functions
     │   ├── helpers.ts           # General helper functions
-    │   ├── sanitizers.ts        # Data sanitization
     │   ├── validators.ts        # Validation functions
     │   └── helpers.test.ts      # Unit tests
     ├── schemas/                   # JSON schemas for validation

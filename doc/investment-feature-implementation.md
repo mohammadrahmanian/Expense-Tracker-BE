@@ -1,7 +1,8 @@
 # Investment Tracking — Implementation
 
 > What was actually built. For the pre-implementation plan, see
-> `investment-feature-plan.md`. Migration: `20260712084857_add_investments`.
+> `investment-feature-plan.md`. Migrations: `20260712084857_add_investments`
+> and `20260712193620_add_yahoo_provider`.
 
 ## Summary
 
@@ -15,7 +16,8 @@ cookie auth, `errorSchema`, and Sentry error handling.
 ## Data model — `prisma/schema.prisma`
 
 Enums: `AssetClass { CRYPTO ETF COMMODITY }`, `InvestmentSide { BUY SELL }`,
-`PriceSource { MANUAL PROVIDER }`, `PriceProvider { COINGECKO TWELVE_DATA METALS }`.
+`PriceSource { MANUAL PROVIDER }`,
+`PriceProvider { COINGECKO TWELVE_DATA METALS YAHOO }`.
 
 - **`Asset`** (global, shared, seeded — not per-user): `symbol`, `name`,
   `assetClass`, `nativeCurrency`, `provider`, `providerRef`, `isActive`, cached
@@ -44,7 +46,8 @@ fractional crypto/shares and precise prices are preserved.
 | `src/services/prices/config.ts` | Memoized provider-key config |
 | `src/services/prices/fx.ts` | Frankfurter FX (`getFxRate`, `toUsdEur`) |
 | `src/services/prices/coingecko.ts` | Crypto provider (USD+EUR direct) |
-| `src/services/prices/stocks.ts` | ETF provider (Twelve Data) |
+| `src/services/prices/stocks.ts` | US-listed ETF provider (Twelve Data) |
+| `src/services/prices/yahoo.ts` | EU-listed ETF provider (Yahoo Finance, unofficial, no key) |
 | `src/services/prices/metals.ts` | Commodity provider (metals.dev) |
 | `src/services/prices/index.ts` | Registry + `getQuote` + `refreshAssetPrices` |
 | `src/services/assets.ts` | Catalog listing, asset↔ref/DTO mapping, hybrid quote |
@@ -84,7 +87,8 @@ All under `/api`, all auth-guarded.
 - `PUT /investments/:id` — edits `date`/`quantity`/`fees`/`notes`/price fields;
   re-validates the FIFO timeline; price edits flip `priceSource=MANUAL` and
   must include `unitPriceEur`; the other price fields are converted again if they
-  are not sent.
+  are not sent. Moving a `PROVIDER` trade to another day fetches the price again
+  (400 if the provider has none and no `unitPriceEur` is sent).
 - `DELETE /investments/:id` — 404 on ownership mismatch, 400 if deleting a buy
   would leave a later sell unfunded, else 204.
 - Create, edit and delete lock the user row, so parallel requests cannot make
@@ -106,7 +110,7 @@ failures go to Sentry and are skipped.
 
 - `COINGECKO_API_KEY` — optional; enables historical crypto prices + higher rate
   limits. Current crypto prices work without it.
-- `TWELVE_DATA_API_KEY` — ETFs.
+- `TWELVE_DATA_API_KEY` — US-listed ETFs. EU-listed ETFs use Yahoo (no key).
 - `METALS_API_KEY` — commodities/gold.
 - `INVESTMENT_PRICE_CRON` — cron cadence.
 
@@ -144,14 +148,12 @@ runs and the cron skips those assets.
   `-costBasis` unrealized figure for unpriced holdings; now `0`, consistent with
   the summary.
 
-## Production deploy steps (out-of-band)
+## Deployment
 
-The Dockerfile runs neither, so on deploy:
-
-1. `npx prisma migrate deploy`
-2. `npm run db:seed:assets` (assets are global — run once; upserts, so re-runnable)
-3. Optionally set `TWELVE_DATA_API_KEY` / `METALS_API_KEY` for live ETF/commodity
-   prices.
+The staging and production workflows run `npx prisma migrate deploy` and then
+`npm run db:seed:assets` on each deployment. The seed updates existing assets and
+does not change `isActive`. Optionally set `TWELVE_DATA_API_KEY` /
+`METALS_API_KEY` for live US ETF and commodity prices.
 
 ## Deferred (future work)
 

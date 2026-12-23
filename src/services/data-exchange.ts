@@ -30,7 +30,6 @@ export const importCsvRecords = async ({
 }) => {
   const categoryCache = new Map<string, Category>();
 
-  // TODO: Add a limit on the number of records to process
   const parser = parse({
     delimiter: ",",
     columns: ["type", "date", "amount", "category", "title"],
@@ -63,7 +62,7 @@ export const importCsvRecords = async ({
 
       if (validatedRecord.type !== category.type) {
         throw new Error(
-          `Transaction type (${validatedRecord.type}) must match category type (${category.type})`,
+          `Transaction type (${validatedRecord.type}) must match category type (${category.type})`
         );
       }
       const transaction = await prisma.transaction.create({
