@@ -110,6 +110,14 @@ describe("computeAssetPosition", () => {
     expect(p.unrealizedGainPct).toBeNull();
   });
 
+  test("a very small sell of a large holding keeps precision", () => {
+    const p = computeAssetPosition([
+      buy("2026-01-01", 1000, 100),
+      sell("2026-01-02", 1e-18, 100),
+    ]);
+    expect(p.quantityHeld.toFixed()).toBe("999.999999999999999999");
+  });
+
   test("fractional crypto quantities keep precision", () => {
     const p = computeAssetPosition([
       { side: "BUY", date: new Date("2026-01-01"), quantity: "0.00042", unitPriceEur: "50000", fees: 0 },
@@ -144,6 +152,23 @@ describe("runningQuantityNeverNegative", () => {
     ]);
     expect(r.ok).toBe(false);
     expect(r.firstNegativeAt).toEqual(new Date("2026-01-01"));
+  });
+
+  test("a buy later on the same day funds the sell", () => {
+    const r = runningQuantityNeverNegative([
+      sell("2026-01-05", 1, 150),
+      buy("2026-01-05T15:00:00Z", 1, 100),
+    ]);
+    expect(r.ok).toBe(true);
+  });
+
+  test("a very small oversell of a large holding is rejected", () => {
+    const r = runningQuantityNeverNegative([
+      buy("2026-01-01", 1000, 100),
+      sell("2026-01-02", 1e-18, 100),
+      sell("2026-01-03", 1000, 100),
+    ]);
+    expect(r.ok).toBe(false);
   });
 
   test("same-day buy funds a same-day sell", () => {

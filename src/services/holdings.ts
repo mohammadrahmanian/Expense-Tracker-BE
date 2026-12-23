@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
 
-const D = Prisma.Decimal;
+import { toIsoDate } from "./prices/util";
+
+// The default precision of 20 digits loses the smallest quantities that the
+// database can store.
+const D = Prisma.Decimal.clone({ precision: 60 });
 type DecimalInput = Prisma.Decimal | number | string;
 
 export type TimelineInput = {
@@ -25,12 +29,14 @@ export type AssetPosition = {
   unrealizedGainPct: number | null;
 };
 
-// Order trades for FIFO consumption: by date, then buys before sells on the
-// same day (so a same-day buy can fund a same-day sell), then insertion order.
+// Order trades for FIFO consumption: by day, then buys before sells on the
+// same day (so a same-day buy can fund a same-day sell), then by time and
+// insertion order.
 const compareForFifo = <T extends TimelineInput>(a: T, b: T): number => {
   const byDate = a.date.getTime() - b.date.getTime();
-  if (byDate !== 0) return byDate;
+  if (toIsoDate(a.date) !== toIsoDate(b.date)) return byDate;
   if (a.side !== b.side) return a.side === "BUY" ? -1 : 1;
+  if (byDate !== 0) return byDate;
   return (a.createdAt?.getTime() ?? 0) - (b.createdAt?.getTime() ?? 0);
 };
 
@@ -59,7 +65,7 @@ export const computeAssetPosition = (
     let consumedCost = new D(0);
     while (remaining.gt(0) && lots.length > 0) {
       const lot = lots[0];
-      const take = Prisma.Decimal.min(lot.qty, remaining);
+      const take = D.min(lot.qty, remaining);
       consumedCost = consumedCost.plus(take.times(lot.costPerUnit));
       lot.qty = lot.qty.minus(take);
       remaining = remaining.minus(take);

@@ -1,6 +1,6 @@
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, isToday } from "./util";
+import { fetchJson, isToday, toIsoDate } from "./util";
 
 const BASE = "https://api.metals.dev/v1";
 
@@ -10,6 +10,19 @@ const fetchLatestMetals = async (
   const url = `${BASE}/latest?api_key=${key}&currency=USD&unit=toz`;
   const data = await fetchJson<{ metals?: Record<string, number> }>(url);
   return data.metals ?? {};
+};
+
+const fetchMetalsOfDay = async (
+  key: string,
+  date: Date,
+): Promise<Record<string, number>> => {
+  const day = toIsoDate(date);
+  const previousDay = toIsoDate(new Date(date.getTime() - 24 * 60 * 60 * 1000));
+  const url = `${BASE}/timeseries?api_key=${key}&start_date=${previousDay}&end_date=${day}`;
+  const data = await fetchJson<{
+    rates?: Record<string, { metals?: Record<string, number> }>;
+  }>(url);
+  return data.rates?.[day]?.metals ?? {};
 };
 
 const getCurrentPrices = async (
@@ -34,8 +47,10 @@ const getPrice = async (
 ): Promise<NativePrice | null> => {
   const key = getPricesConfig().metalsApiKey;
   if (!key) return null;
-  if (date && !isToday(date)) return null; // historical not on free tier
-  const metals = await fetchLatestMetals(key);
+  const metals =
+    date && !isToday(date)
+      ? await fetchMetalsOfDay(key, date)
+      : await fetchLatestMetals(key);
   const price = metals[asset.providerRef];
   if (typeof price !== "number") return null;
   return { priceNative: price, currency: "USD" };

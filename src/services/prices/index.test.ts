@@ -97,6 +97,52 @@ describe("price providers", () => {
     });
   });
 
+  test("should get the ETF price of a past day", async () => {
+    // As in the real API, a range does not include its end date.
+    mockFetch((url) => {
+      const query = new URL(url).searchParams;
+      const day = "2025-06-16";
+      const inRange =
+        query.get("start_date")! <= day && day < query.get("end_date")!;
+      return query.get("date") === day || inRange
+        ? json({ values: [{ datetime: day, close: "198.42" }], status: "ok" })
+        : json({ status: "error", code: 400, message: "No data" });
+    });
+    const { getQuote } = await import("./index");
+
+    const quote = await getQuote(
+      asset("SPY", "TWELVE_DATA"),
+      new Date("2025-06-16"),
+    );
+
+    expect(quote?.unitPriceNative).toBe(198.42);
+  });
+
+  test("should get the metal price of a past day, or null without one", async () => {
+    vi.stubEnv("METALS_API_KEY", "test-key");
+    mockFetch((url) =>
+      url.includes("/timeseries")
+        ? json({
+            rates: {
+              "2025-06-15": { metals: { gold: 3400 } },
+              "2025-06-16": { metals: { gold: 3432.5 } },
+            },
+          })
+        : json({ metals: { gold: 4000 } }),
+    );
+    const { getQuote } = await import("./index");
+    const gold = asset("gold", "METALS");
+
+    const quote = await getQuote(gold, new Date("2025-06-16"));
+    const missing = await getQuote(gold, new Date("2025-06-17"));
+
+    expect(quote).toMatchObject({
+      unitPriceNative: 3432.5,
+      nativeCurrency: "USD",
+    });
+    expect(missing).toBeNull();
+  });
+
   test("should send a quote failure to Sentry and return null", async () => {
     mockFetch(() => json({}, 429));
     const { getQuote } = await import("./index");

@@ -159,10 +159,15 @@ fastify.register(FastifyCron, {
       name: "investment prices",
       cronTime: INVESTMENT_PRICE_CRON,
       onTick: async (server) => {
-        await refreshInvestmentPrices({
-          prisma: server.prisma,
-          log: server.log,
-        });
+        try {
+          await refreshInvestmentPrices({
+            prisma: server.prisma,
+            log: server.log,
+          });
+        } catch (error) {
+          Sentry.captureException(error, { tags: { job: "investment-prices" } });
+          server.log.error(`Investment price refresh failed: ${String(error)}`);
+        }
       },
     },
   ],

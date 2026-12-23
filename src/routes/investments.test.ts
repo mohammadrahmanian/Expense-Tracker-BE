@@ -227,6 +227,7 @@ describe("investments", () => {
       ["unitPriceUsd", { unitPriceUsd: 5000 }],
       ["unitPriceNative", { unitPriceNative: 5000 }],
       ["fxRateToEur", { fxRateToEur: 0.7 }],
+      ["nativeCurrency", { nativeCurrency: "EUR" }],
     ])("should reject an edit of only %s", async (_, body) => {
       await create();
 
@@ -239,6 +240,22 @@ describe("investments", () => {
         unitPriceUsd: 3750,
         unitPriceNative: 3750,
         fxRateToEur: 0.8,
+      });
+    });
+
+    test("should change the currency together with the price", async () => {
+      await create();
+
+      const response = await edit("trade-1", {
+        unitPriceEur: 4000,
+        nativeCurrency: "EUR",
+      });
+
+      expect(response.json()).toMatchObject({
+        nativeCurrency: "EUR",
+        unitPriceNative: 4000,
+        unitPriceUsd: 5000,
+        fxRateToEur: 1,
       });
     });
 
@@ -286,6 +303,18 @@ describe("investments", () => {
       const response = await edit("trade-1", { date: "2026-01-05T15:00:00Z" });
 
       expect(response.json().unitPriceEur).toBe(160);
+    });
+
+    test("should accept only one of a new day and a new price sent at the same time", async () => {
+      await create({ unitPriceEur: undefined });
+
+      const responses = await Promise.all([
+        edit("trade-1", { date: "2025-06-15" }),
+        edit("trade-1", { unitPriceEur: 4000 }),
+      ]);
+
+      const accepted = responses.filter((r) => r.statusCode < 300);
+      expect(accepted).toHaveLength(1);
     });
 
     test("should keep a manual price when the day changes", async () => {

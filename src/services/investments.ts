@@ -296,6 +296,7 @@ export type EditInvestmentInput = {
   unitPriceEur?: number;
   unitPriceUsd?: number;
   unitPriceNative?: number;
+  nativeCurrency?: string;
   fxRateToEur?: number;
 };
 
@@ -303,9 +304,15 @@ const resolveEditedPrice = async (
   current: InvestmentTransaction & { asset: Asset },
   updates: EditInvestmentInput,
 ): Promise<PriceSnapshot | null> => {
-  const { unitPriceEur, unitPriceUsd, unitPriceNative, fxRateToEur } = updates;
+  const {
+    unitPriceEur,
+    unitPriceUsd,
+    unitPriceNative,
+    nativeCurrency,
+    fxRateToEur,
+  } = updates;
   if (unitPriceEur === undefined) {
-    if (unitPriceUsd ?? unitPriceNative ?? fxRateToEur) {
+    if (unitPriceUsd ?? unitPriceNative ?? nativeCurrency ?? fxRateToEur) {
       throw new InvestmentValidationError(
         "unitPriceEur is required to change the price",
       );
@@ -327,7 +334,7 @@ const resolveEditedPrice = async (
   return completeManualPrice(
     {
       unitPriceEur,
-      nativeCurrency: current.nativeCurrency,
+      nativeCurrency: nativeCurrency ?? current.nativeCurrency,
       unitPriceUsd,
       unitPriceNative,
       fxRateToEur,
@@ -367,6 +374,17 @@ export const editUserInvestment = async ({
       where: { id },
     });
     if (!existing) return null;
+
+    // The price above is correct only for the trade as it was before the lock.
+    const priceInputsChanged =
+      existing.date.getTime() !== current.date.getTime() ||
+      existing.priceSource !== current.priceSource ||
+      existing.nativeCurrency !== current.nativeCurrency;
+    if ((price || updates.date) && priceInputsChanged) {
+      throw new InvestmentValidationError(
+        "Another request changed this trade; load it again and retry",
+      );
+    }
 
     if (updates.date !== undefined || updates.quantity !== undefined) {
       const others = await tx.investmentTransaction.findMany({

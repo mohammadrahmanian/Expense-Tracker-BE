@@ -29,7 +29,7 @@ const getPrice = async (
   }
 
   const day = toIsoDate(date);
-  const url = `${BASE}/time_series?symbol=${encodeURIComponent(asset.providerRef)}&interval=1day&start_date=${day}&end_date=${day}&apikey=${key}`;
+  const url = `${BASE}/time_series?symbol=${encodeURIComponent(asset.providerRef)}&interval=1day&date=${day}&apikey=${key}`;
   const data = await fetchTwelveData<{ values?: { close: string }[] }>(url);
   const close = data.values?.[0]?.close;
   const price = close ? Number(close) : NaN;
