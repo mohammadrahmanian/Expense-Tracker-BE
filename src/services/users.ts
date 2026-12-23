@@ -20,6 +20,7 @@ export const createNewUser = async (
   prisma: PrismaClient,
   email: string,
   password: string,
+  name?: string,
 ) => {
   const saltRounds = 10;
   let hashedPassword: string;
@@ -32,7 +33,11 @@ export const createNewUser = async (
 
   try {
     const newUser = await prisma.user.create({
-      data: { email: normalizeEmail(email), password: hashedPassword },
+      data: {
+        email: normalizeEmail(email),
+        password: hashedPassword,
+        name: name?.trim() || null,
+      },
     });
 
     return newUser;

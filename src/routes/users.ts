@@ -24,6 +24,7 @@ const createUserOpts = {
       properties: {
         password: { $ref: "userSchema#/properties/password" },
         email: { $ref: "userSchema#/properties/email" },
+        name: { $ref: "userSchema#/properties/name" },
       },
     },
   },
