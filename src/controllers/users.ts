@@ -31,12 +31,21 @@ const TOKEN_COOKIE_SETTINGS: CookieSerializeOptions = {
   secure: isDeployedEnv,
 };
 
+// Users who registered before names were stored have no name. Omit it for them.
+const toUserResponse = (user: User) => ({
+  id: user.id,
+  email: user.email,
+  name: user.name ?? undefined,
+});
+
 export const createUser = async (
-  req: FastifyRequest<{ Body: { email: string; password: string } }>,
+  req: FastifyRequest<{
+    Body: { email: string; password: string; name?: string };
+  }>,
   reply: FastifyReply
 ) => {
   const { server } = req;
-  const { email, password } = req.body;
+  const { email, password, name } = req.body;
   let user: User | null;
   let newUser: User;
   let token: string;
@@ -61,7 +70,7 @@ export const createUser = async (
   }
 
   try {
-    newUser = await createNewUser(server.prisma, email, password);
+    newUser = await createNewUser(server.prisma, email, password, name);
   } catch (error) {
     req.log.error("Error creating user:", error);
     captureException(error);
@@ -93,10 +102,7 @@ export const createUser = async (
   reply.setCookie(TOKEN_COOKIE_NAME, token, TOKEN_COOKIE_SETTINGS);
 
   return reply.status(201).send({
-    user: {
-      id: newUser.id,
-      email: newUser.email,
-    },
+    user: toUserResponse(newUser),
   });
 };
 
@@ -168,10 +174,7 @@ export const loginUser = async (
   reply.setCookie(TOKEN_COOKIE_NAME, token, TOKEN_COOKIE_SETTINGS);
 
   return reply.send({
-    user: {
-      id: user.id,
-      email: user.email,
-    },
+    user: toUserResponse(user),
   });
 };
 
@@ -196,10 +199,7 @@ export const getUser = async (req: FastifyRequest, reply: FastifyReply) => {
     }
 
     return reply.send({
-      user: {
-        id: user.id,
-        email: user.email,
-      },
+      user: toUserResponse(user),
     });
   } catch (error) {
     return reply.status(500).send({

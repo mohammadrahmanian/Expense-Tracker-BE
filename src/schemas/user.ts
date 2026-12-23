@@ -5,5 +5,6 @@ export const userSchema = {
     id: { type: "string" },
     password: { type: "string" },
     email: { type: "string", format: "email" },
+    name: { type: "string", maxLength: 100 },
   },
 };
