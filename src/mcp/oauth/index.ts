@@ -81,7 +81,7 @@ type TokenBody = Record<string, string | undefined>;
 export const oauthModule: FastifyPluginAsync = async (fastify) => {
   if (process.env.MCP_ENABLED === "false") return;
 
-  const { issuer, resourceUri, frontendOrigin } = getOAuthConfig();
+  const { issuer, frontendOrigin } = getOAuthConfig();
 
   // OAuth token requests are form-encoded; register a parser scoped to this
   // plugin so /oauth/token can read them (JSON requests use the default parser).

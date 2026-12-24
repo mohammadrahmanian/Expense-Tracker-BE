@@ -77,7 +77,7 @@ export const getTransactions: RouteHandlerMethod = async (
     });
     return reply.send(transactions);
   } catch (error) {
-    server.log.error("Error fetching transactions:", error);
+    server.log.error(error, "Error fetching transactions");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -104,7 +104,7 @@ export const getTransaction: RouteHandlerMethod = async (
     }
     return reply.send(transaction);
   } catch (error) {
-    server.log.error("Error fetching transaction:", error);
+    server.log.error(error, "Error fetching transaction");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -154,7 +154,7 @@ export const createTransaction = async (
       prisma,
     });
   } catch (error) {
-    log.error("Validation error:", error);
+    log.error(error, "Validation error");
     captureException(error, { level: "info" });
     return reply.code(400).send({
       error: "Bad Request",
@@ -188,7 +188,7 @@ export const createTransaction = async (
       });
       return reply.code(201).send(transaction);
     } catch (error) {
-      log.error("Error creating recurring transaction:", error);
+      log.error(error, "Error creating recurring transaction");
       captureException(error);
       return reply.code(500).send({
         error: "Internal Server Error",
@@ -206,7 +206,7 @@ export const createTransaction = async (
 
     return reply.code(201).send(transaction);
   } catch (error) {
-    log.error("Error creating transaction:", error);
+    log.error(error, "Error creating transaction");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -227,7 +227,7 @@ export const deleteTransaction = async (
 
     return reply.code(204).send();
   } catch (error) {
-    server.log.error("Error deleting transaction:", error);
+    server.log.error(error, "Error deleting transaction");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -301,7 +301,7 @@ export const editTransaction = async (
         prisma,
       });
     } catch (error) {
-      log.error("Validation error:", error);
+      log.error(error, "Validation error");
       captureException(error);
       return reply.code(400).send({
         error: "Bad Request",
@@ -319,7 +319,7 @@ export const editTransaction = async (
           prisma,
         });
       } catch (error) {
-        log.error("Validation error:", error);
+        log.error(error, "Validation error");
         captureException(error);
         return reply.code(400).send({
           error: "Bad Request",
@@ -340,7 +340,7 @@ export const editTransaction = async (
 
     return reply.code(204).send();
   } catch (error) {
-    log.error("Error editing transaction:", error);
+    log.error(error, "Error editing transaction");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -384,7 +384,7 @@ export const importTransactionFile = async (
       failedRecords,
     });
   } catch (error) {
-    server.log.error("Error importing transactions:", error);
+    server.log.error(error, "Error importing transactions");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",

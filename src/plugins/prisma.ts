@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
 
-export const prismaPlugin: FastifyPluginAsync = fp(async (server, options) => {
+export const prismaPlugin: FastifyPluginAsync = fp(async (server) => {
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL environment variable is required");
   }
