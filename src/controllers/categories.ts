@@ -193,7 +193,7 @@ export const deleteCategory = async (
   const { user, server } = req;
   if (!user) throw new Error("User not authenticated");
   try {
-    const category = await server.prisma.category.delete({
+    await server.prisma.category.delete({
       where: { id: id, userId: user.id },
     });
 

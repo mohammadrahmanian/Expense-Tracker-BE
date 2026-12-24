@@ -36,7 +36,6 @@ export const createRecurringTransaction = async (
   reply: FastifyReply,
 ) => {
   const { server, user } = req;
-  const data = req.body;
 
   const {
     title,

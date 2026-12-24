@@ -24,7 +24,7 @@ export const createUserRecurringTransaction = async ({
   categoryId: string;
   prisma: PrismaClient | Prisma.TransactionClient;
 }) => {
-  let nextOccurrence: Date | null = null;
+  let nextOccurrence: Date | null;
   try {
     nextOccurrence = calculateNextOccurrence(
       recurringTransaction.recurrenceFrequency,

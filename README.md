@@ -101,7 +101,9 @@ The API will be available at `http://localhost:5000`
 
 - `npm run dev` - Start development server with hot reload
 - `npm start` - Start production server
-- `npm test` - Run tests in watch mode
+- `npm test` - Run all tests one time
+- `npm run test:watch` - Run tests in watch mode
+- `npm run lint` - Check the code with ESLint
 - `npx prisma studio` - Open Prisma Studio for database management
 - `npx prisma migrate dev` - Create and apply database migrations
 - `npx prisma generate` - Generate Prisma Client

@@ -40,7 +40,7 @@ export async function createDefaultCategories(
 }
 
 type CategoryIncludes = {
-  children: {
+  children?: {
     take: number;
     include: CategoryIncludes;
   };
@@ -48,7 +48,7 @@ type CategoryIncludes = {
 
 export const getCategoryInclude = (
   depth: number = CATEGORY_CONFIG.MAX_QUERY_DEPTH,
-): CategoryIncludes | {} => {
+): CategoryIncludes => {
   if (depth <= 0) return {};
 
   return {

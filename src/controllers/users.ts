@@ -201,7 +201,7 @@ export const getUser = async (req: FastifyRequest, reply: FastifyReply) => {
     return reply.send({
       user: toUserResponse(user),
     });
-  } catch (error) {
+  } catch {
     return reply.status(500).send({
       error: "Internal Server Error",
       message: "An error occurred while retrieving the user.",
