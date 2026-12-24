@@ -264,7 +264,7 @@ export const getUserInvestments = async ({
       where,
       take: limit,
       skip: offset,
-      orderBy: { date: "desc" },
+      orderBy: [{ date: "desc" }, { id: "desc" }],
       include: { asset: true },
     });
     const total = await tx.investmentTransaction.count({ where });
