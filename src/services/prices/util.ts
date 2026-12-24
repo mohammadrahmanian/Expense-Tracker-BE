@@ -23,7 +23,11 @@ export const fetchJson = async <T>(
 };
 
 // The time zone that is the furthest ahead of UTC is UTC+14.
-export const MAX_UTC_LEAD_MS = 14 * 60 * 60 * 1000;
+const MAX_UTC_LEAD_MS = 14 * 60 * 60 * 1000;
+
+// A day that has started in a time zone ahead of UTC is not in the future.
+export const isInFuture = (date: Date): boolean =>
+  date.getTime() > Date.now() + MAX_UTC_LEAD_MS;
 
 // The next UTC day also counts when it can already be today in the user's time
 // zone. Providers have no historical price for it yet.

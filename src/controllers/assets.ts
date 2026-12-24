@@ -3,6 +3,7 @@ import { captureException } from "@sentry/node";
 import { FastifyReply, FastifyRequest } from "fastify";
 
 import { getAssetQuote, listAssets } from "../services/assets";
+import { isInFuture } from "../services/prices/util";
 
 export const getAssets = async (
   req: FastifyRequest<{
@@ -41,6 +42,12 @@ export const getAssetQuoteHandler = async (
       return reply
         .code(400)
         .send({ error: "Bad Request", message: "Invalid date format" });
+    }
+    if (isInFuture(parsedDate)) {
+      return reply.code(400).send({
+        error: "Bad Request",
+        message: "date must not be in the future",
+      });
     }
   }
 

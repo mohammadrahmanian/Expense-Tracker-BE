@@ -12,7 +12,7 @@ import { toAssetDto, toAssetRef } from "./assets";
 import { computeAssetPosition, runningQuantityNeverNegative } from "./holdings";
 import { getQuote } from "./prices";
 import { getFxRate } from "./prices/fx";
-import { MAX_UTC_LEAD_MS, toIsoDate } from "./prices/util";
+import { isInFuture, toIsoDate } from "./prices/util";
 
 const D = Prisma.Decimal;
 
@@ -170,9 +170,8 @@ const resolvePriceSnapshot = async (
   return fetchProviderPrice(asset, input.date);
 };
 
-// The user's time zone can be ahead of UTC.
 const assertNotInFuture = (date: Date) => {
-  if (date.getTime() > Date.now() + MAX_UTC_LEAD_MS) {
+  if (isInFuture(date)) {
     throw new InvestmentValidationError("date must not be in the future");
   }
 };
