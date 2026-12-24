@@ -313,8 +313,21 @@ describe("investments", () => {
         edit("trade-1", { unitPriceEur: 4000 }),
       ]);
 
-      const accepted = responses.filter((r) => r.statusCode < 300);
-      expect(accepted).toHaveLength(1);
+      expect(responses.map((r) => r.statusCode).sort()).toEqual([200, 400]);
+      const accepted = responses.find((r) => r.statusCode === 200)!;
+      expect((await list())[0]).toEqual(accepted.json());
+    });
+
+    test("should accept two new times on the same day sent at the same time", async () => {
+      await create({ unitPriceEur: undefined });
+
+      const responses = await Promise.all([
+        edit("trade-1", { date: "2026-01-05T10:00:00Z" }),
+        edit("trade-1", { date: "2026-01-05T15:00:00Z" }),
+      ]);
+
+      expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
+      expect((await list())[0].unitPriceEur).toBe(160);
     });
 
     test("should keep a manual price when the day changes", async () => {
@@ -378,8 +391,13 @@ describe("investments", () => {
 
     const responses = await Promise.all([a(), b()]);
 
-    const accepted = responses.filter((r) => r.statusCode < 300);
-    expect(accepted).toHaveLength(1);
+    const rejected = responses.filter((r) => r.statusCode >= 300);
+    expect(rejected.map((r) => r.statusCode)).toEqual([400]);
+    const held = (await list()).reduce(
+      (sum: number, t: any) => sum + (t.side === "BUY" ? 1 : -1) * t.quantity,
+      0,
+    );
+    expect(held).toBeGreaterThanOrEqual(0);
   });
 
   test("should delete a trade", async () => {

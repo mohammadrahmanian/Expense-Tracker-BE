@@ -377,7 +377,7 @@ export const editUserInvestment = async ({
 
     // The price above is correct only for the trade as it was before the lock.
     const priceInputsChanged =
-      existing.date.getTime() !== current.date.getTime() ||
+      toIsoDate(existing.date) !== toIsoDate(current.date) ||
       existing.priceSource !== current.priceSource ||
       existing.nativeCurrency !== current.nativeCurrency;
     if ((price || updates.date) && priceInputsChanged) {

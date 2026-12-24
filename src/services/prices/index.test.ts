@@ -97,15 +97,17 @@ describe("price providers", () => {
     });
   });
 
-  test("should get the ETF price of a past day", async () => {
-    // As in the real API, a range does not include its end date.
+  test("should get the ETF price of a past day, without a correction for later splits", async () => {
+    // As in the real API, a range does not include its end date, and prices
+    // are corrected for splits by default.
     mockFetch((url) => {
       const query = new URL(url).searchParams;
       const day = "2025-06-16";
       const inRange =
         query.get("start_date")! <= day && day < query.get("end_date")!;
+      const close = query.get("adjust") === "none" ? "198.42" : "49.605";
       return query.get("date") === day || inRange
-        ? json({ values: [{ datetime: day, close: "198.42" }], status: "ok" })
+        ? json({ values: [{ datetime: day, close }], status: "ok" })
         : json({ status: "error", code: 400, message: "No data" });
     });
     const { getQuote } = await import("./index");
@@ -120,16 +122,18 @@ describe("price providers", () => {
 
   test("should get the metal price of a past day, or null without one", async () => {
     vi.stubEnv("METALS_API_KEY", "test-key");
-    mockFetch((url) =>
-      url.includes("/timeseries")
-        ? json({
-            rates: {
-              "2025-06-15": { metals: { gold: 3400 } },
-              "2025-06-16": { metals: { gold: 3432.5 } },
-            },
-          })
-        : json({ metals: { gold: 4000 } }),
-    );
+    const goldPrices = { "2025-06-15": 3400, "2025-06-16": 3432.5 };
+    mockFetch((url) => {
+      const { pathname, searchParams } = new URL(url);
+      if (!pathname.endsWith("/timeseries")) {
+        return json({ metals: { gold: 4000 } });
+      }
+      const rates = Object.entries(goldPrices)
+        .filter(([day]) => day >= searchParams.get("start_date")!)
+        .filter(([day]) => day <= searchParams.get("end_date")!)
+        .map(([day, gold]) => [day, { metals: { gold } }]);
+      return json({ rates: Object.fromEntries(rates) });
+    });
     const { getQuote } = await import("./index");
     const gold = asset("gold", "METALS");
 
