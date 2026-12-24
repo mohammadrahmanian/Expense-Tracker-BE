@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, RecurringTransaction } from "@prisma/client";
 
 import { captureException } from "@sentry/node";
 import { FastifyBaseLogger } from "fastify";
@@ -16,9 +16,16 @@ export const createTransactionFromRecurringTransaction = async ({
   prisma: PrismaClient;
   log: FastifyBaseLogger;
 }) => {
-  const activeRecurringTransactions = await getAllActiveRecurringTransactions({
-    prisma,
-  });
+  let activeRecurringTransactions: RecurringTransaction[];
+  try {
+    activeRecurringTransactions = await getAllActiveRecurringTransactions({
+      prisma,
+    });
+  } catch (error) {
+    captureException(error);
+    log.error(`Recurring transactions job failed: ${error.message}`);
+    return;
+  }
 
   for (const recurringTransaction of activeRecurringTransactions) {
     // update nextOccurrence for each recurring transaction after creating the transaction
@@ -46,8 +53,8 @@ export const createTransactionFromRecurringTransaction = async ({
     // duplicate inserts for the same occurrence.
     const idempotencyKey = `recurring:${recurringTransaction.id}:${recurringTransaction.nextOccurrence.toISOString()}`;
 
-    await prisma.$transaction(async (tx) => {
-      try {
+    try {
+      await prisma.$transaction(async (tx) => {
         await createUserTransaction({
           transaction: {
             amount: recurringTransaction.amount,
@@ -67,14 +74,16 @@ export const createTransactionFromRecurringTransaction = async ({
           nextOccurrence,
           prisma: tx,
         });
-      } catch (error) {
-        captureException(error, {
-          tags: {
-            recurringTransactionId: recurringTransaction.id,
-          },
-        });
-        throw error;
-      }
-    });
+      });
+    } catch (error) {
+      captureException(error, {
+        tags: {
+          recurringTransactionId: recurringTransaction.id,
+        },
+      });
+      log.error(
+        `Failed to create transaction for recurring transaction ID ${recurringTransaction.id}: ${error.message}`,
+      );
+    }
   }
 };
