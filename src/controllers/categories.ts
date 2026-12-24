@@ -8,6 +8,7 @@ import {
   getCategory,
   getCategoryInclude,
 } from "../services/categories.js";
+import { ValidationError } from "../utils/validation-error.js";
 
 export const getCategories = async (
   req: FastifyRequest<{
@@ -116,7 +117,7 @@ export const createCategory = async (
   } catch (error) {
     req.log.error(error);
 
-    if (error instanceof Error && error.cause === "VALIDATION_ERROR") {
+    if (error instanceof ValidationError) {
       return reply.status(400).send({ error: error.message });
     } else {
       captureException(error);
@@ -176,7 +177,7 @@ export const editCategory = async (
     return reply.send(editedCategory);
   } catch (error) {
     req.log.error(error);
-    if (error instanceof Error && error.cause === "VALIDATION_ERROR") {
+    if (error instanceof ValidationError) {
       return reply.status(400).send({ error: error.message });
     } else {
       captureException(error);

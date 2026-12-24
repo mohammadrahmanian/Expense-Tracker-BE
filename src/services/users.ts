@@ -9,7 +9,7 @@ export const getUsers = async (prisma: PrismaClient) => {
     return users;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to fetch users: ${message}`);
+    throw new Error(`Failed to fetch users: ${message}`, { cause: error });
   }
 };
 
@@ -28,7 +28,7 @@ export const createNewUser = async (
     hashedPassword = await bcrypt.hash(password, saltRounds);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to hash password: ${message}`);
+    throw new Error(`Failed to hash password: ${message}`, { cause: error });
   }
 
   try {
@@ -43,7 +43,7 @@ export const createNewUser = async (
     return newUser;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to create user: ${message}`);
+    throw new Error(`Failed to create user: ${message}`, { cause: error });
   }
 };
 
@@ -75,7 +75,9 @@ export const getUserByEmail = async (
     return user;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to fetch user with email ${email}: ${message}`);
+    throw new Error(`Failed to fetch user with email ${email}: ${message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -88,6 +90,8 @@ export const getUserById = async (
     return user;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to fetch user with id ${userId}: ${message}`);
+    throw new Error(`Failed to fetch user with id ${userId}: ${message}`, {
+      cause: error,
+    });
   }
 };

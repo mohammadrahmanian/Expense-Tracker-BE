@@ -73,7 +73,7 @@ try {
 } catch (error) {
   req.log.error(error);
 
-  if (error instanceof Error && error.cause === "VALIDATION_ERROR") {
+  if (error instanceof ValidationError) {
     return reply.status(400).send({
       error: "Bad Request",
       message: error.message,
@@ -93,18 +93,21 @@ try {
 ### Rules
 
 - **Always** call `req.log.error(error)` first.
-- **Check expected error causes** before calling `captureException`. Currently the only expected cause is `"VALIDATION_ERROR"`. Expected errors are user errors (bad input, rule violations) — they must not be reported to Sentry.
+- **Check expected error classes** before calling `captureException`. Currently the only expected class is `ValidationError` from `src/utils/validation-error.ts`. Expected errors are user errors (bad input, rule violations) — they must not be reported to Sentry.
 - **Only call `captureException`** for unexpected errors (the `else` branch). This is the only place in the codebase where `captureException` should be called — never in services, utils, or plugins.
 - Import `captureException` from `@sentry/node`.
 
-### Error Cause → Status Code Mapping
+When a service catches an error and throws a new one, keep the original error in `cause`:
+`throw new Error(message, { cause: error })`.
 
-| `error.cause`      | Status Code | `error` field          |
+### Error Class → Status Code Mapping
+
+| Error class        | Status Code | `error` field          |
 |---------------------|-------------|------------------------|
-| `"VALIDATION_ERROR"` | 400         | `"Bad Request"`        |
+| `ValidationError`   | 400         | `"Bad Request"`        |
 | _(anything else)_   | 500         | `"Internal Server Error"` |
 
-If new expected causes are added in the future, add them to this table and handle them in the catch block before the `captureException` fallback.
+If new expected classes are added in the future, add them to this table and handle them in the catch block before the `captureException` fallback.
 
 ## Error Response Shape
 

@@ -14,9 +14,6 @@ export default tseslint.config(
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
-      // This project uses `error.cause` for the kind of error, for example
-      // "VALIDATION_ERROR". See src/controllers/controllers.md.
-      "preserve-caught-error": "off",
     },
   },
   {
