@@ -460,7 +460,8 @@ export const getInvestmentDashboard = async ({
   const txs = await prisma.investmentTransaction.findMany({
     where: { userId },
     include: { asset: true },
-    orderBy: { date: "asc" },
+    // The id gives trades with equal timestamps the same order each time.
+    orderBy: [{ date: "asc" }, { id: "asc" }],
   });
 
   const byAsset = new Map<string, { asset: Asset; txs: InvestmentTransaction[] }>();

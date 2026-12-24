@@ -327,7 +327,12 @@ describe("investments", () => {
       ]);
 
       expect(responses.map((r) => r.statusCode)).toEqual([200, 200]);
-      expect((await list())[0].unitPriceEur).toBe(160);
+      const [stored] = await list();
+      expect(stored.unitPriceEur).toBe(160);
+      expect([
+        "2026-01-05T10:00:00.000Z",
+        "2026-01-05T15:00:00.000Z",
+      ]).toContain(stored.date);
     });
 
     test("should keep a manual price when the day changes", async () => {
