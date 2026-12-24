@@ -417,6 +417,18 @@ describe("investments", () => {
       expect(await createAt("2026-01-05T10:00Z")).toBe(201);
     });
 
+    test("should accept a later time on the current day", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-05T00:00Z") });
+
+      const response = await create({
+        date: "2026-01-05T23:59:00Z",
+        unitPriceUsd: 3300,
+        unitPriceNative: 3300,
+      });
+
+      expect(response.statusCode).toBe(201);
+    });
+
     test("should reject a future date and a null price on edit", async () => {
       await create();
 
