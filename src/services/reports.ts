@@ -155,6 +155,6 @@ export const getUserDashboardReports = async (
     };
   } catch (e) {
     logger.error("Error fetching user dashboard reports:", e);
-    throw new Error("Failed to fetch user dashboard reports");
+    throw new Error("Failed to fetch user dashboard reports", { cause: e });
   }
 };

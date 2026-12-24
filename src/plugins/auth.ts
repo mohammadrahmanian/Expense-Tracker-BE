@@ -40,7 +40,7 @@ export const verifyTokenPlugin: FastifyPluginAsync = fp(async (fastify) => {
       if (!(err instanceof jwt.TokenExpiredError)) {
         captureException(err, { level: "info" });
       }
-      throw new Error(errorMessage);
+      throw new Error(errorMessage, { cause: err });
     }
 
     if (!decoded.userId) {

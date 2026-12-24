@@ -79,7 +79,9 @@ export const getUserTransactions = async ({
       };
     });
   } catch (error) {
-    throw new Error(`Failed to get user transactions: ${error.message}`);
+    throw new Error(`Failed to get user transactions: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -115,7 +117,9 @@ export const createUserTransaction = async ({
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       throw error;
     }
-    throw new Error(`Failed to create transaction: ${error.message}`);
+    throw new Error(`Failed to create transaction: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
