@@ -35,8 +35,8 @@ const getInvestmentsOpts = {
     querystring: {
       type: "object",
       properties: {
-        limit: { type: "number", minimum: 1, default: 50 },
-        offset: { type: "number", minimum: 0, default: 0 },
+        limit: { type: "integer", minimum: 1, default: 50 },
+        offset: { type: "integer", minimum: 0, default: 0 },
         assetId: { type: "string" },
         assetClass: { type: "string", enum: ["CRYPTO", "ETF", "COMMODITY"] },
         side: { type: "string", enum: ["BUY", "SELL"] },

@@ -151,6 +151,7 @@ describe("investments", () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     await app.close();
   });
 
@@ -221,6 +222,20 @@ describe("investments", () => {
       expect(response.statusCode).toBe(400);
       expect(response.json().message).toContain("unitPriceEur is required");
       expect(await list()).toHaveLength(0);
+    });
+
+    test("should reject prices that give an exchange rate out of range", async () => {
+      const prices = {
+        unitPriceEur: 1e12,
+        unitPriceUsd: 1,
+        unitPriceNative: 1e-8,
+      };
+      const created = await create(prices);
+      await create();
+      const edited = await edit("trade-1", prices);
+
+      expect([created.statusCode, edited.statusCode]).toEqual([400, 400]);
+      expect(created.json().message).toContain("too large");
     });
 
     test("should convert again when only the EUR price is edited", async () => {
@@ -390,6 +405,18 @@ describe("investments", () => {
       expect(response.statusCode).toBe(201);
     });
 
+    test("should accept the next day only when it has started in a time zone", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const createAt = async (now: string) => {
+        vi.setSystemTime(new Date(now));
+        const prices = { unitPriceUsd: 3300, unitPriceNative: 3300 };
+        return (await create({ date: "2026-01-06", ...prices })).statusCode;
+      };
+
+      expect(await createAt("2026-01-05T09:59Z")).toBe(400);
+      expect(await createAt("2026-01-05T10:00Z")).toBe(201);
+    });
+
     test("should reject a future date and a null price on edit", async () => {
       await create();
 
@@ -416,6 +443,12 @@ describe("investments", () => {
       0,
     );
     expect(held).toBeGreaterThanOrEqual(0);
+  });
+
+  test.each(["limit=1.5", "offset=0.5"])("should reject %s", async (query) => {
+    const response = await app.inject(`/investments?${query}`);
+
+    expect(response.statusCode).toBe(400);
   });
 
   test("should delete a trade", async () => {

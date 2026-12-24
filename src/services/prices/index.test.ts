@@ -167,6 +167,11 @@ describe("price providers", () => {
 
     expect(quote).toMatchObject({ unitPriceEur: 10, unitPriceUsd: 11 });
     expect(later).toBeNull();
+
+    // Before 10:00 UTC, the next day has not started in any time zone.
+    vi.setSystemTime(new Date("2026-01-05T09:59Z"));
+    const early = await getQuote(asset("a", "YAHOO"), new Date("2026-01-06"));
+    expect(early).toBeNull();
   });
 
   test("should send a quote failure to Sentry and return null", async () => {

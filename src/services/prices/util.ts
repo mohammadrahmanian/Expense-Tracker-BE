@@ -22,11 +22,14 @@ export const fetchJson = async <T>(
   }
 };
 
-// The next UTC day also counts, because it can already be today in the user's
-// time zone. Providers have no historical price for it yet.
+// The time zone that is the furthest ahead of UTC is UTC+14.
+export const MAX_UTC_LEAD_MS = 14 * 60 * 60 * 1000;
+
+// The next UTC day also counts when it can already be today in the user's time
+// zone. Providers have no historical price for it yet.
 export const isCurrentDay = (date: Date): boolean => {
   const now = Date.now();
-  return [now, now + 24 * 60 * 60 * 1000].some(
+  return [now, now + MAX_UTC_LEAD_MS].some(
     (time) => toIsoDate(new Date(time)) === toIsoDate(date),
   );
 };

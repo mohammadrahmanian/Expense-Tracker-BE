@@ -12,7 +12,7 @@ import { toAssetDto, toAssetRef } from "./assets";
 import { computeAssetPosition, runningQuantityNeverNegative } from "./holdings";
 import { getQuote } from "./prices";
 import { getFxRate } from "./prices/fx";
-import { toIsoDate } from "./prices/util";
+import { MAX_UTC_LEAD_MS, toIsoDate } from "./prices/util";
 
 const D = Prisma.Decimal;
 
@@ -79,6 +79,20 @@ type ManualPrice = {
   fxRateToEur?: number;
 };
 
+// The same limits as in the route schema, for the values that are calculated.
+const assertPricesInRange = (price: PriceSnapshot) => {
+  const { unitPriceNative, unitPriceUsd, fxRateToEur } = price;
+  if (
+    [unitPriceNative, unitPriceUsd, fxRateToEur].some(
+      (value) => !(value >= 1e-8 && value <= 1e12),
+    )
+  ) {
+    throw new InvestmentValidationError(
+      "The prices give a value that is too small or too large",
+    );
+  }
+};
+
 const completeManualPrice = async (
   price: ManualPrice,
   date: Date,
@@ -87,12 +101,13 @@ const completeManualPrice = async (
   const fromEur = async (currency: string) =>
     unitPriceEur * (await getFxRate("EUR", currency, date));
 
+  let completed: PriceSnapshot;
   try {
     const unitPriceUsd = price.unitPriceUsd ?? (await fromEur("USD"));
     const unitPriceNative =
       price.unitPriceNative ??
       (nativeCurrency === "USD" ? unitPriceUsd : await fromEur(nativeCurrency));
-    return {
+    completed = {
       unitPriceNative,
       nativeCurrency,
       unitPriceUsd,
@@ -106,6 +121,8 @@ const completeManualPrice = async (
       "Exchange rate unavailable; provide unitPriceUsd and unitPriceNative too",
     );
   }
+  assertPricesInRange(completed);
+  return completed;
 };
 
 const fetchProviderPrice = async (
@@ -153,9 +170,9 @@ const resolvePriceSnapshot = async (
   return fetchProviderPrice(asset, input.date);
 };
 
-// One day of tolerance, because the user's time zone can be ahead of UTC.
+// The user's time zone can be ahead of UTC.
 const assertNotInFuture = (date: Date) => {
-  if (date.getTime() > Date.now() + 24 * 60 * 60 * 1000) {
+  if (date.getTime() > Date.now() + MAX_UTC_LEAD_MS) {
     throw new InvestmentValidationError("date must not be in the future");
   }
 };
