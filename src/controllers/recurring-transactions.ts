@@ -23,7 +23,7 @@ export const getRecurringTransactions = async (
     });
     return reply.send({ recurringTransactions });
   } catch (error) {
-    server.log.error("Error fetching recurring transactions", error);
+    server.log.error(error, "Error fetching recurring transactions");
     captureException(error);
     return reply.status(500).send({
       error: "Internal Server Error",
@@ -75,7 +75,7 @@ export const createRecurringTransaction = async (
     });
     return reply.code(201).send(newRecurringTransaction);
   } catch (error) {
-    server.log.error("Error creating recurring transaction", error);
+    server.log.error(error, "Error creating recurring transaction");
     captureException(error);
     return reply.status(500).send({
       error: "Internal Server Error",
@@ -102,7 +102,7 @@ export const deleteRecurringTransaction = async (
 
     return reply.code(204).send();
   } catch (error) {
-    server.log.error("Error deleting recurring transaction", error);
+    server.log.error(error, "Error deleting recurring transaction");
     captureException(error);
     return reply.status(500).send({
       error: "Internal Server Error",
@@ -133,7 +133,7 @@ export const editRecurringTransaction = async (
     });
     return reply.code(204).send();
   } catch (error) {
-    server.log.error("Error editing recurring transaction", error);
+    server.log.error(error, "Error editing recurring transaction");
     captureException(error);
     return reply.status(500).send({
       error: "Internal Server Error",
@@ -167,7 +167,7 @@ export const toggleRecurringTransaction = async (
       return reply.code(204).send();
     }
   } catch (error) {
-    server.log.error("Error toggling recurring transaction", error);
+    server.log.error(error, "Error toggling recurring transaction");
     captureException(error);
     return reply.status(500).send({
       error: "Internal Server Error",
