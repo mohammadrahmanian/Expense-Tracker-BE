@@ -30,24 +30,33 @@ describe("recurring transactions job", () => {
     findMany = async () => [recurring("rent"), recurring("gym")];
   });
 
-  const run = (failingTitle?: string) => {
-    const tx = {
+  const run = (failing: { create?: string; update?: string; commit?: string } = {}) => {
+    const database = (writes: (() => void)[], titles: string[]) => ({
       transaction: {
         create: async ({ data }: any) => {
-          if (data.title === failingTitle) throw new Error("insert failed");
-          created.push(data.title);
+          if (data.title === failing.create) throw new Error("insert failed");
+          titles.push(data.title);
+          writes.push(() => created.push(data.title));
           return data;
         },
       },
       recurringTransaction: {
         update: async ({ where, data }: any) => {
-          nextDates[where.id] = data.nextOccurrence;
+          if (where.id === failing.update) throw new Error("update failed");
+          writes.push(() => (nextDates[where.id] = data.nextOccurrence));
         },
       },
-    };
+    });
     const prisma = {
       recurringTransaction: { findMany: () => findMany() },
-      $transaction: (callback: any) => callback(tx),
+      // As in a real database, the writes are saved only when all succeed.
+      $transaction: async (callback: any) => {
+        const writes: (() => void)[] = [];
+        const titles: string[] = [];
+        await callback(database(writes, titles));
+        if (titles.includes(failing.commit!)) throw new Error("commit failed");
+        writes.forEach((write) => write());
+      },
     };
     return createTransactionFromRecurringTransaction({
       prisma: prisma as any,
@@ -65,13 +74,16 @@ describe("recurring transactions job", () => {
     });
   });
 
-  test("should create the other transactions when one fails", async () => {
-    await run("rent");
+  test.each(["create", "update", "commit"])(
+    "should save nothing for a transaction when its %s fails, and create the others",
+    async (step) => {
+      await run({ [step]: "rent" });
 
-    expect(created).toEqual(["gym"]);
-    expect(nextDates).toEqual({ gym: new Date("2026-01-06") });
-    expect(log.error).toHaveBeenCalledWith(expect.stringContaining("rent"));
-  });
+      expect(created).toEqual(["gym"]);
+      expect(nextDates).toEqual({ gym: new Date("2026-01-06") });
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining("rent"));
+    },
+  );
 
   test("should log the error and stop when the database is not available", async () => {
     findMany = async () => {
