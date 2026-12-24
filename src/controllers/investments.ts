@@ -67,7 +67,7 @@ export const getInvestments = async (
     });
     return reply.send(result);
   } catch (error) {
-    server.log.error("Error fetching investments:", error);
+    server.log.error(error, "Error fetching investments");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }
@@ -94,7 +94,7 @@ export const getInvestment = async (
     }
     return reply.send(investment);
   } catch (error) {
-    server.log.error("Error fetching investment:", error);
+    server.log.error(error, "Error fetching investment");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }
@@ -154,7 +154,7 @@ export const createInvestment = async (
         .code(400)
         .send({ error: "Bad Request", message: error.message });
     }
-    server.log.error("Error creating investment:", error);
+    server.log.error(error, "Error creating investment");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }
@@ -203,7 +203,7 @@ export const editInvestment = async (
         .code(400)
         .send({ error: "Bad Request", message: error.message });
     }
-    server.log.error("Error editing investment:", error);
+    server.log.error(error, "Error editing investment");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }
@@ -237,7 +237,7 @@ export const deleteInvestment = async (
     }
     return reply.code(204).send();
   } catch (error) {
-    server.log.error("Error deleting investment:", error);
+    server.log.error(error, "Error deleting investment");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }

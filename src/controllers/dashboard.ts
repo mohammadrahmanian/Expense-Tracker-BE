@@ -86,7 +86,7 @@ export const getInvestmentDashboard = async (
     });
     return reply.send(data);
   } catch (error: unknown) {
-    req.log.error("Error fetching investment dashboard:", error);
+    req.log.error(error, "Error fetching investment dashboard");
     captureException(error);
     return reply.status(500).send({ error: "Internal Server Error" });
   }

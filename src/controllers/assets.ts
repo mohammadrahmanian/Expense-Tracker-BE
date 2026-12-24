@@ -20,7 +20,7 @@ export const getAssets = async (
     });
     return reply.send({ items: assets, count: assets.length });
   } catch (error) {
-    server.log.error("Error listing assets:", error);
+    server.log.error(error, "Error listing assets");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }
@@ -59,7 +59,7 @@ export const getAssetQuoteHandler = async (
     }
     return reply.send(quote);
   } catch (error) {
-    server.log.error("Error fetching asset quote:", error);
+    server.log.error(error, "Error fetching asset quote");
     captureException(error);
     return reply.code(500).send({ error: "Internal Server Error" });
   }
