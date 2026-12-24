@@ -28,7 +28,7 @@ A robust RESTful API backend for tracking personal finances, built with Fastify,
 
 ## Prerequisites
 
-- Node.js (v18 or higher recommended)
+- Node.js (v20.19 or higher; v24 recommended)
 - PostgreSQL (v13 or higher)
 - npm or yarn package manager
 
