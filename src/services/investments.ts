@@ -118,6 +118,21 @@ const fetchProviderPrice = async (
   return { ...prices, priceSource: source };
 };
 
+// The other prices alone would be ignored, so the client must know.
+const assertEurPriceIncluded = (input: EditInvestmentInput) => {
+  if (
+    input.unitPriceEur === undefined &&
+    (input.unitPriceUsd ??
+      input.unitPriceNative ??
+      input.nativeCurrency ??
+      input.fxRateToEur)
+  ) {
+    throw new InvestmentValidationError(
+      "unitPriceEur is required to set the price",
+    );
+  }
+};
+
 const resolvePriceSnapshot = async (
   asset: Asset,
   input: CreateInvestmentInput,
@@ -171,6 +186,7 @@ export const createUserInvestment = async ({
     throw new InvestmentValidationError("quantity must be greater than 0");
   }
   assertNotInFuture(input.date);
+  assertEurPriceIncluded(input);
 
   const asset = await prisma.asset.findUnique({ where: { id: input.assetId } });
   if (!asset || !asset.isActive) {
@@ -311,12 +327,8 @@ const resolveEditedPrice = async (
     nativeCurrency,
     fxRateToEur,
   } = updates;
+  assertEurPriceIncluded(updates);
   if (unitPriceEur === undefined) {
-    if (unitPriceUsd ?? unitPriceNative ?? nativeCurrency ?? fxRateToEur) {
-      throw new InvestmentValidationError(
-        "unitPriceEur is required to change the price",
-      );
-    }
     const dayChanged =
       updates.date !== undefined &&
       toIsoDate(updates.date) !== toIsoDate(current.date);

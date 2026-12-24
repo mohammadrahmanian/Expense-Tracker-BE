@@ -1,6 +1,6 @@
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, isToday, toIsoDate } from "./util";
+import { fetchJson, isCurrentDay, toIsoDate } from "./util";
 
 const BASE = "https://api.metals.dev/v1";
 
@@ -48,7 +48,7 @@ const getPrice = async (
   const key = getPricesConfig().metalsApiKey;
   if (!key) return null;
   const metals =
-    date && !isToday(date)
+    date && !isCurrentDay(date)
       ? await fetchMetalsOfDay(key, date)
       : await fetchLatestMetals(key);
   const price = metals[asset.providerRef];

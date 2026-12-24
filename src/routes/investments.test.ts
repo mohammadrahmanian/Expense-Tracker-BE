@@ -210,6 +210,19 @@ describe("investments", () => {
       expect(await list()).toHaveLength(0);
     });
 
+    test.each([
+      { unitPriceUsd: 3300 },
+      { unitPriceNative: 3300 },
+      { nativeCurrency: "USD" },
+      { fxRateToEur: 0.9 },
+    ])("should reject a trade with %o but no EUR price", async (price) => {
+      const response = await create({ unitPriceEur: undefined, ...price });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json().message).toContain("unitPriceEur is required");
+      expect(await list()).toHaveLength(0);
+    });
+
     test("should convert again when only the EUR price is edited", async () => {
       await create({ unitPriceUsd: 3300, unitPriceNative: 3300 });
 

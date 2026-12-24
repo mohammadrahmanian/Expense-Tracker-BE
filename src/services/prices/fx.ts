@@ -1,4 +1,4 @@
-import { fetchJson, toIsoDate } from "./util";
+import { fetchJson, isCurrentDay, toIsoDate } from "./util";
 
 const BASE = "https://api.frankfurter.app";
 
@@ -8,7 +8,7 @@ export const getFxRate = async (
   date?: Date,
 ): Promise<number> => {
   if (from === to) return 1;
-  const path = date ? toIsoDate(date) : "latest";
+  const path = date && !isCurrentDay(date) ? toIsoDate(date) : "latest";
   const url = `${BASE}/${path}?from=${from}&to=${to}`;
   const data = await fetchJson<{ rates?: Record<string, number> }>(url);
   const rate = data.rates?.[to];

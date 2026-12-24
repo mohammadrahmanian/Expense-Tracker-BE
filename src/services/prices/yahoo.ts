@@ -1,5 +1,5 @@
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, getPricesOneByOne, isToday, toIsoDate } from "./util";
+import { fetchJson, getPricesOneByOne, isCurrentDay, toIsoDate } from "./util";
 
 const BASE = "https://query1.finance.yahoo.com/v8/finance/chart";
 // Yahoo returns 429 without a browser-like User-Agent.
@@ -27,7 +27,7 @@ const getPrice = async (
 ): Promise<NativePrice | null> => {
   const symbol = encodeURIComponent(asset.providerRef);
 
-  if (!date || isToday(date)) {
+  if (!date || isCurrentDay(date)) {
     const url = `${BASE}/${symbol}?interval=1d&range=1d`;
     const data = await fetchJson<ChartResponse>(url, { headers: HEADERS });
     const meta = data.chart?.result?.[0]?.meta;

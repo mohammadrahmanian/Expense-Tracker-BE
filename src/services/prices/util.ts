@@ -22,9 +22,13 @@ export const fetchJson = async <T>(
   }
 };
 
-export const isToday = (date: Date): boolean => {
-  const now = new Date();
-  return date.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
+// The next UTC day also counts, because it can already be today in the user's
+// time zone. Providers have no historical price for it yet.
+export const isCurrentDay = (date: Date): boolean => {
+  const now = Date.now();
+  return [now, now + 24 * 60 * 60 * 1000].some(
+    (time) => toIsoDate(new Date(time)) === toIsoDate(date),
+  );
 };
 
 export const formatDdMmYyyy = (date: Date): string => {

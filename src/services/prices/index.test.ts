@@ -56,6 +56,7 @@ describe("price providers", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   test("should keep the other prices when one asset fails", async () => {
@@ -145,6 +146,27 @@ describe("price providers", () => {
       nativeCurrency: "USD",
     });
     expect(missing).toBeNull();
+  });
+
+  test("should use the current price and rate when the user's day is ahead of UTC", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-05T23:30Z") });
+    // The providers have no data for a day that has not started in UTC.
+    vi.stubGlobal("fetch", async (input: string) => {
+      const { hostname, pathname, searchParams } = new URL(input);
+      if (hostname.includes("frankfurter")) {
+        return pathname === "/latest"
+          ? json({ rates: { [searchParams.get("to")!]: 1.1 } })
+          : json({}, 404);
+      }
+      return searchParams.has("period1") ? json({}, 404) : yahooPrice(10);
+    });
+    const { getQuote } = await import("./index");
+
+    const quote = await getQuote(asset("a", "YAHOO"), new Date("2026-01-06"));
+    const later = await getQuote(asset("a", "YAHOO"), new Date("2026-01-07"));
+
+    expect(quote).toMatchObject({ unitPriceEur: 10, unitPriceUsd: 11 });
+    expect(later).toBeNull();
   });
 
   test("should send a quote failure to Sentry and return null", async () => {

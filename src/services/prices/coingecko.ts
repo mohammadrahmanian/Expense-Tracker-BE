@@ -1,6 +1,6 @@
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, formatDdMmYyyy, isToday } from "./util";
+import { fetchJson, formatDdMmYyyy, isCurrentDay } from "./util";
 
 const BASE = "https://api.coingecko.com/api/v3";
 
@@ -38,7 +38,7 @@ const getPrice = async (
   asset: AssetRef,
   date?: Date,
 ): Promise<NativePrice | null> => {
-  if (!date || isToday(date)) {
+  if (!date || isCurrentDay(date)) {
     const map = await getCurrentPrices([asset]);
     return map.get(asset.id) ?? null;
   }

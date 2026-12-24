@@ -1,6 +1,6 @@
 import { getPricesConfig } from "./config";
 import { AssetRef, NativePrice, PriceProviderClient } from "./types";
-import { fetchJson, getPricesOneByOne, isToday, toIsoDate } from "./util";
+import { fetchJson, getPricesOneByOne, isCurrentDay, toIsoDate } from "./util";
 
 const BASE = "https://api.twelvedata.com";
 
@@ -20,7 +20,7 @@ const getPrice = async (
   const key = getPricesConfig().twelveDataApiKey;
   if (!key) return null;
 
-  if (!date || isToday(date)) {
+  if (!date || isCurrentDay(date)) {
     const url = `${BASE}/price?symbol=${encodeURIComponent(asset.providerRef)}&apikey=${key}`;
     const data = await fetchTwelveData<{ price?: string }>(url);
     const price = data.price ? Number(data.price) : NaN;
