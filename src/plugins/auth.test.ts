@@ -73,6 +73,9 @@ describe("login check", () => {
 
     expect(response.statusCode).toBe(401);
     expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), {
+      level: "info",
+    });
   });
 
   test("should return 401 and report it when the user does not exist", async () => {
@@ -82,6 +85,9 @@ describe("login check", () => {
 
     expect(response.statusCode).toBe(401);
     expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), {
+      level: "info",
+    });
   });
 
   test("should return 500 and report it when the token check cannot read the database", async () => {
@@ -112,5 +118,8 @@ describe("login check", () => {
 
     expect(response.statusCode).toBe(500);
     expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), {
+      level: "fatal",
+    });
   });
 });
