@@ -72,7 +72,7 @@ export const createUser = async (
   try {
     newUser = await createNewUser(server.prisma, email, password, name);
   } catch (error) {
-    req.log.error("Error creating user:", error);
+    req.log.error(error, "Error creating user");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -84,7 +84,7 @@ export const createUser = async (
   try {
     token = createJWTToken(newUser.id);
   } catch (error) {
-    req.log.error("Error creating JWT token:", error);
+    req.log.error(error, "Error creating JWT token");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
