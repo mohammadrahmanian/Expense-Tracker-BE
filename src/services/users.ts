@@ -76,7 +76,7 @@ export const getUserByEmail = async (
     return user;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to fetch user with email ${email}: ${message}`, {
+    throw new Error(`Failed to fetch user by email: ${message}`, {
       cause: error,
     });
   }

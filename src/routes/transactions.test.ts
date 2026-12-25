@@ -70,6 +70,7 @@ describe("transactions", () => {
   let app: FastifyInstance;
   let category: ReturnType<typeof createTable>;
   let recurringTransaction: ReturnType<typeof createTable>;
+  let transaction: ReturnType<typeof createTable>;
 
   beforeEach(async () => {
     vi.mocked(captureException).mockReset();
@@ -80,7 +81,7 @@ describe("transactions", () => {
       { id: "john-food", userId: "john", type: "EXPENSE" },
     ]);
     recurringTransaction = createTable();
-    const transaction = createTable([
+    transaction = createTable([
       { id: "lunch", userId: "jane", ...lunch },
       { id: "john-lunch", userId: "john", ...lunch, categoryId: "john-food" },
     ]);
@@ -163,8 +164,11 @@ describe("transactions", () => {
     ]);
   });
 
-  test("should save nothing when the recurring transaction fails", async () => {
-    recurringTransaction.create = async () => {
+  test.each([
+    ["recurring transaction", () => recurringTransaction],
+    ["transaction", () => transaction],
+  ])("should save nothing when the %s fails", async (_, getTable) => {
+    getTable().create = async () => {
       throw new Error("connection refused");
     };
 

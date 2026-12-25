@@ -12,14 +12,18 @@ const credentials = { email: "jane@example.com", password: "test-password" };
 
 describe("users", () => {
   let app: FastifyInstance;
+  let logs: string;
   let users: User[];
   let category: { createMany: () => Promise<void> };
 
   beforeEach(async () => {
     vi.stubEnv("JWT_SECRET", "test-secret");
+    logs = "";
     users = [];
     category = { createMany: async () => {} };
-    app = Fastify();
+    app = Fastify({
+      logger: { stream: { write: (line: string) => void (logs += line) } },
+    });
     app.decorate("prisma", {
       category,
       user: {
@@ -128,5 +132,23 @@ describe("users", () => {
     expect(response.statusCode).toBe(401);
     expect(response.json().message).toBe("Invalid email or password.");
     expect(response.cookies).toHaveLength(0);
+  });
+
+  test.each(["register", "login"])("should not write the email to the log when the database fails on %s", async (action) => {
+    Object.assign(app.prisma.user, {
+      findUnique: async () => {
+        throw new Error("connection refused");
+      },
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/users/${action}`,
+      payload: credentials,
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(logs).toContain("connection refused");
+    expect(logs).not.toContain(credentials.email);
   });
 });
