@@ -1,6 +1,28 @@
 import { PrismaClient } from "@prisma/client";
 
 import { FastifyBaseLogger } from "fastify";
+import { ValidationError } from "../utils/validation-error";
+
+export const getReportDateRange = (startDate: string, endDate: string) => {
+  const start = new Date(startDate);
+  start.setUTCHours(0, 0, 0, 0);
+  const end = new Date(endDate);
+  end.setUTCHours(23, 59, 59, 999);
+
+  if (isNaN(start.getTime())) {
+    throw new ValidationError("Invalid startDate format");
+  }
+
+  if (isNaN(end.getTime())) {
+    throw new ValidationError("Invalid endDate format");
+  }
+
+  if (start > end) {
+    throw new ValidationError("startDate cannot be after endDate");
+  }
+
+  return { startDate: start, endDate: end };
+};
 
 export const getUserDashboardReports = async (
   prisma: PrismaClient,

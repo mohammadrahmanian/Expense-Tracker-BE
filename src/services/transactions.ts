@@ -1,4 +1,12 @@
-import { Prisma, PrismaClient, Transaction, Type } from "@prisma/client";
+import {
+  Prisma,
+  PrismaClient,
+  RecurrenceFrequency,
+  Transaction,
+  Type,
+} from "@prisma/client";
+import { ValidationError } from "../utils/validation-error";
+import { createUserRecurringTransaction } from "./recurring-transactions";
 
 type TransactionInput = Omit<
   Transaction,
@@ -138,12 +146,129 @@ export const validateUserTransactionType = async ({
     where: { id: categoryId, userId },
   });
   if (!category) {
-    throw new Error(`Category with id ${categoryId} not found`);
+    throw new ValidationError(`Category with id ${categoryId} not found`);
   }
   // Ensure the transaction type matches the category type
   if (transactionType && transactionType !== category.type) {
-    throw new Error(
+    throw new ValidationError(
       `Transaction type must match category type (${category.type})`
     );
   }
+};
+
+export const getUserTransaction = async ({
+  id,
+  userId,
+  prisma,
+}: {
+  id: string;
+  userId: string;
+  prisma: PrismaClient;
+}) => {
+  return prisma.transaction.findUnique({ where: { id, userId } });
+};
+
+export const deleteUserTransaction = async ({
+  id,
+  userId,
+  prisma,
+}: {
+  id: string;
+  userId: string;
+  prisma: PrismaClient;
+}) => {
+  await prisma.transaction.delete({ where: { id, userId } });
+};
+
+export const validateAndCreateTransaction = async ({
+  transaction,
+  isRecurring,
+  recurrenceFrequency,
+  userId,
+  categoryId,
+  prisma,
+}: {
+  transaction: TransactionInput;
+  isRecurring: boolean;
+  recurrenceFrequency: RecurrenceFrequency;
+  userId: string;
+  categoryId: string;
+  prisma: PrismaClient;
+}) => {
+  await validateUserTransactionType({
+    transactionType: transaction.type,
+    categoryId,
+    userId,
+    prisma,
+  });
+
+  if (!isRecurring) {
+    return createUserTransaction({ transaction, userId, categoryId, prisma });
+  }
+
+  const { title, amount, type, description, date } = transaction;
+  return prisma.$transaction(async (tx) => {
+    await createUserRecurringTransaction({
+      recurringTransaction: {
+        title,
+        amount,
+        type,
+        description,
+        recurrenceFrequency,
+        startDate: date || new Date(),
+        endDate: null,
+      },
+      userId,
+      categoryId,
+      prisma: tx,
+    });
+
+    return createUserTransaction({
+      transaction,
+      userId,
+      categoryId,
+      prisma: tx,
+    });
+  });
+};
+
+export const editUserTransaction = async ({
+  id,
+  userId,
+  categoryId,
+  allowedFields,
+  prisma,
+}: {
+  id: string;
+  userId: string;
+  categoryId?: string;
+  allowedFields: Partial<TransactionInput>;
+  prisma: PrismaClient;
+}): Promise<"updated" | "not_found" | "not_owner"> => {
+  const transaction = await prisma.transaction.findUnique({
+    where: { id },
+    select: { categoryId: true, type: true, userId: true },
+  });
+
+  if (!transaction) return "not_found";
+  if (transaction.userId !== userId) return "not_owner";
+
+  if (categoryId !== undefined || allowedFields.type) {
+    await validateUserTransactionType({
+      transactionType: allowedFields.type ?? transaction.type,
+      categoryId: categoryId ?? transaction.categoryId,
+      userId,
+      prisma,
+    });
+  }
+
+  await prisma.transaction.update({
+    where: { id, userId },
+    data: {
+      ...(categoryId ? { category: { connect: { id: categoryId } } } : {}),
+      ...allowedFields,
+    },
+  });
+
+  return "updated";
 };

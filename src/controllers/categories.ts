@@ -1,12 +1,12 @@
 import { Category } from "@prisma/client";
 import { captureException } from "@sentry/node";
 import { FastifyReply, FastifyRequest } from "fastify";
-import { CATEGORY_CONFIG } from "../config/constants.js";
 import {
   createCategory as createCategoryService,
+  deleteCategory as deleteCategoryService,
   editCategory as editCategoryService,
   getCategory,
-  getCategoryInclude,
+  getUserCategories,
 } from "../services/categories.js";
 import { ValidationError } from "../utils/validation-error.js";
 
@@ -23,14 +23,13 @@ export const getCategories = async (
 
     const depth = req.query.depth
       ? parseInt(req.query.depth, 10)
-      : CATEGORY_CONFIG.MAX_QUERY_DEPTH;
+      : undefined;
     if (!user) throw new Error("User not authenticated");
 
-    const queryDepth = Math.min(depth, CATEGORY_CONFIG.MAX_QUERY_DEPTH);
-    const userCategories = await server.prisma.category.findMany({
-      where: { userId: user.id },
-      include: getCategoryInclude(queryDepth),
-      orderBy: { createdAt: "desc" },
+    const userCategories = await getUserCategories({
+      prisma: server.prisma,
+      userId: user.id,
+      depth,
     });
     return reply.send(userCategories);
   } catch (error) {
@@ -194,8 +193,10 @@ export const deleteCategory = async (
   const { user, server } = req;
   if (!user) throw new Error("User not authenticated");
   try {
-    await server.prisma.category.delete({
-      where: { id: id, userId: user.id },
+    await deleteCategoryService({
+      categoryId: id,
+      prisma: server.prisma,
+      userId: user.id,
     });
 
     return reply.code(204).send();

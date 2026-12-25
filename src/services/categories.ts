@@ -401,3 +401,35 @@ export const getCategory = async ({
     throw new Error(`Failed to get category: ${message}`, { cause: error });
   }
 };
+
+export const getUserCategories = async ({
+  prisma,
+  userId,
+  depth = CATEGORY_CONFIG.MAX_QUERY_DEPTH,
+}: {
+  prisma: PrismaClient;
+  userId: string;
+  depth?: number;
+}) => {
+  const queryDepth = Math.min(depth, CATEGORY_CONFIG.MAX_QUERY_DEPTH);
+
+  return prisma.category.findMany({
+    where: { userId },
+    include: getCategoryInclude(queryDepth),
+    orderBy: { createdAt: "desc" },
+  });
+};
+
+export const deleteCategory = async ({
+  categoryId,
+  prisma,
+  userId,
+}: {
+  categoryId: string;
+  prisma: PrismaClient;
+  userId: string;
+}) => {
+  await prisma.category.delete({
+    where: { id: categoryId, userId },
+  });
+};

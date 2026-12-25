@@ -1,5 +1,3 @@
-import bcrypt from "bcrypt";
-
 import { CookieSerializeOptions } from "@fastify/cookie";
 import { User } from "@prisma/client";
 import { captureException } from "@sentry/node";
@@ -7,11 +5,11 @@ import { FastifyReply, FastifyRequest } from "fastify";
 import { getTokenFromRequest } from "../plugins/auth";
 import { createDefaultCategories } from "../services/categories";
 import {
-  createJWTToken,
-  createNewUser,
-  getUserByEmail,
+  authenticateUser,
   getUserById,
+  registerUser,
 } from "../services/users";
+import { ValidationError } from "../utils/validation-error";
 
 const TOKEN_COOKIE_NAME = "token";
 
@@ -46,33 +44,35 @@ export const createUser = async (
 ) => {
   const { server } = req;
   const { email, password, name } = req.body;
-  let user: User | null;
-  let newUser: User;
-  let token: string;
 
   try {
-    user = await getUserByEmail(server.prisma, email);
-  } catch (error) {
-    captureException(error);
-    return reply.code(500).send({
-      error: "Internal Server Error",
-      message: "An error occurred while creating the user.",
-      statusCode: 500,
+    const { user, token } = await registerUser({
+      prisma: server.prisma,
+      email,
+      password,
+      name,
     });
-  }
 
-  if (user) {
-    return reply.status(400).send({
-      error: "User already exists",
-      message: "A user with this email already exists.",
-      statusCode: 400,
+    try {
+      await createDefaultCategories(server.prisma, user.id);
+    } catch (error) {
+      captureException(error);
+    }
+
+    reply.setCookie(TOKEN_COOKIE_NAME, token, TOKEN_COOKIE_SETTINGS);
+
+    return reply.status(201).send({
+      user: toUserResponse(user),
     });
-  }
-
-  try {
-    newUser = await createNewUser(server.prisma, email, password, name);
   } catch (error) {
     req.log.error(error, "Error creating user");
+    if (error instanceof ValidationError) {
+      return reply.status(400).send({
+        error: "User already exists",
+        message: error.message,
+        statusCode: 400,
+      });
+    }
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -80,30 +80,6 @@ export const createUser = async (
       statusCode: 500,
     });
   }
-
-  try {
-    token = createJWTToken(newUser.id);
-  } catch (error) {
-    req.log.error(error, "Error creating JWT token");
-    captureException(error);
-    return reply.code(500).send({
-      error: "Internal Server Error",
-      message: "An error occurred while creating the user.",
-      statusCode: 500,
-    });
-  }
-
-  try {
-    await createDefaultCategories(server.prisma, newUser.id);
-  } catch (error) {
-    captureException(error);
-  }
-
-  reply.setCookie(TOKEN_COOKIE_NAME, token, TOKEN_COOKIE_SETTINGS);
-
-  return reply.status(201).send({
-    user: toUserResponse(newUser),
-  });
 };
 
 export const loginUser = async (
@@ -112,49 +88,29 @@ export const loginUser = async (
 ) => {
   const { server } = req;
   const { email, password } = req.body;
-  let user: User | null;
-  let token: string;
-  try {
-    user = await getUserByEmail(server.prisma, email);
-  } catch (error) {
-    captureException(error);
-    return reply.code(500).send({
-      error: "Internal Server Error",
-      message: "An error occurred while logging in.",
-      statusCode: 500,
-    });
-  }
-
-  if (!user) {
-    return reply.code(401).send({
-      error: "Unauthorized",
-      message: "Invalid email or password.",
-      statusCode: 401,
-    });
-  }
 
   try {
-    const isValidPassword = await bcrypt.compare(password, user.password);
-    if (!isValidPassword) {
+    const session = await authenticateUser({
+      prisma: server.prisma,
+      email,
+      password,
+    });
+
+    if (!session) {
       return reply.code(401).send({
         error: "Unauthorized",
         message: "Invalid email or password.",
         statusCode: 401,
       });
     }
-  } catch (error) {
-    captureException(error);
-    
-    return reply.code(500).send({
-      error: "Internal Server Error",
-      message: "An error occurred while logging in.",
-      statusCode: 500,
-    });
-  }
 
-  try {
-    token = createJWTToken(user.id);
+    reply.setCookie(TOKEN_COOKIE_NAME, session.token, TOKEN_COOKIE_SETTINGS);
+
+    return reply.send({
+      user: toUserResponse(session.user),
+    });
   } catch (error) {
+    req.log.error(error, "Error logging in");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -162,20 +118,6 @@ export const loginUser = async (
       statusCode: 500,
     });
   }
-
-  if (!token) {
-    return reply.code(401).send({
-      error: "Unauthorized",
-      message: "Invalid email or password.",
-      statusCode: 401,
-    });
-  }
-
-  reply.setCookie(TOKEN_COOKIE_NAME, token, TOKEN_COOKIE_SETTINGS);
-
-  return reply.send({
-    user: toUserResponse(user),
-  });
 };
 
 export const getUser = async (req: FastifyRequest, reply: FastifyReply) => {

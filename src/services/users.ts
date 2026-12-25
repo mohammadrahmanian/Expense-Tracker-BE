@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 
 import { PrismaClient, User } from "@prisma/client";
+import { ValidationError } from "../utils/validation-error";
 
 export const getUsers = async (prisma: PrismaClient) => {
   try {
@@ -75,7 +76,7 @@ export const getUserByEmail = async (
     return user;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to fetch user with email ${email}: ${message}`, {
+    throw new Error(`Failed to fetch user by email: ${message}`, {
       cause: error,
     });
   }
@@ -94,4 +95,42 @@ export const getUserById = async (
       cause: error,
     });
   }
+};
+
+export const registerUser = async ({
+  prisma,
+  email,
+  password,
+  name,
+}: {
+  prisma: PrismaClient;
+  email: string;
+  password: string;
+  name?: string;
+}) => {
+  const existingUser = await getUserByEmail(prisma, email);
+  if (existingUser) {
+    throw new ValidationError("A user with this email already exists.");
+  }
+
+  const user = await createNewUser(prisma, email, password, name);
+  return { user, token: createJWTToken(user.id) };
+};
+
+export const authenticateUser = async ({
+  prisma,
+  email,
+  password,
+}: {
+  prisma: PrismaClient;
+  email: string;
+  password: string;
+}) => {
+  const user = await getUserByEmail(prisma, email);
+  if (!user) return null;
+
+  const isValidPassword = await bcrypt.compare(password, user.password);
+  if (!isValidPassword) return null;
+
+  return { user, token: createJWTToken(user.id) };
 };
