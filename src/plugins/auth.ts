@@ -1,3 +1,4 @@
+import { User } from "@prisma/client";
 import { captureException } from "@sentry/node";
 import { FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
@@ -9,27 +10,37 @@ export interface JWTPayload extends JwtPayload {
 
 const errorMessage = "Authentication failed";
 
+// The server cannot check the token. Without the status code 500, the client
+// gets a 401, which looks like an expired session.
+const serverError = (cause: unknown) =>
+  Object.assign(new Error("Could not check the token", { cause }), {
+    statusCode: 500,
+  });
+
 export const verifyTokenPlugin: FastifyPluginAsync = fp(async (fastify) => {
   const verifyToken = async (req: FastifyRequest) => {
     const token = getTokenFromRequest(req);
 
     if (!token) {
-      captureException(new Error("No token provided"), { level: "info" });
       throw new Error(errorMessage);
     }
 
     const jwtSecret = process.env.JWT_SECRET;
     if (!jwtSecret) {
-      captureException(new Error("JWT secret not set"), { level: "fatal" });
-      throw new Error(errorMessage);
+      const error = serverError(new Error("JWT secret not set"));
+      captureException(error, { level: "fatal" });
+      throw error;
     }
 
     let decoded: JWTPayload;
     try {
       decoded = jwt.verify(token, jwtSecret) as JWTPayload;
     } catch (err) {
-      captureException(err, { level: "info" });
-      throw new Error(errorMessage);
+      // An expired token is a normal case, so it is not reported.
+      if (!(err instanceof jwt.TokenExpiredError)) {
+        captureException(err, { level: "info" });
+      }
+      throw new Error(errorMessage, { cause: err });
     }
 
     if (!decoded.userId) {
@@ -39,9 +50,16 @@ export const verifyTokenPlugin: FastifyPluginAsync = fp(async (fastify) => {
       throw new Error(errorMessage);
     }
 
-    const user = await fastify.prisma.user.findUnique({
-      where: { id: decoded.userId },
-    });
+    let user: User | null;
+    try {
+      user = await fastify.prisma.user.findUnique({
+        where: { id: decoded.userId },
+      });
+    } catch (err) {
+      const error = serverError(err);
+      captureException(error);
+      throw error;
+    }
 
     if (!user) {
       captureException(new Error("User not found"), { level: "info" });

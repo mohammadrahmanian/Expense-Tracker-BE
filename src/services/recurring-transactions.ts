@@ -24,7 +24,7 @@ export const createUserRecurringTransaction = async ({
   categoryId: string;
   prisma: PrismaClient | Prisma.TransactionClient;
 }) => {
-  let nextOccurrence: Date | null = null;
+  let nextOccurrence: Date | null;
   try {
     nextOccurrence = calculateNextOccurrence(
       recurringTransaction.recurrenceFrequency,
@@ -32,7 +32,9 @@ export const createUserRecurringTransaction = async ({
       new Date(recurringTransaction.startDate)
     );
   } catch (error) {
-    throw new Error(`Failed to calculate next occurrence: ${error.message}`);
+    throw new Error(`Failed to calculate next occurrence: ${error.message}`, {
+      cause: error,
+    });
   }
 
   try {
@@ -49,7 +51,9 @@ export const createUserRecurringTransaction = async ({
     });
     return result;
   } catch (error) {
-    throw new Error(`Failed to create recurring transaction: ${error.message}`);
+    throw new Error(`Failed to create recurring transaction: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -68,7 +72,9 @@ export const getAllActiveRecurringTransactions = async ({
     });
     return transactions;
   } catch (error) {
-    throw new Error(`Failed to fetch recurring transactions: ${error.message}`);
+    throw new Error(`Failed to fetch recurring transactions: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -85,7 +91,9 @@ export const getUserRecurringTransactions = async ({
     });
     return transactions;
   } catch (error) {
-    throw new Error(`Failed to fetch recurring transactions: ${error.message}`);
+    throw new Error(`Failed to fetch recurring transactions: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -106,7 +114,8 @@ export const deactivateRecurringTransaction = async ({
     return updated;
   } catch (error) {
     throw new Error(
-      `Failed to deactivate recurring transaction: ${error.message}`
+      `Failed to deactivate recurring transaction: ${error.message}`,
+      { cause: error },
     );
   }
 };
@@ -140,7 +149,8 @@ export const activateRecurringTransaction = async ({
     return updated;
   } catch (error) {
     throw new Error(
-      `Failed to activate recurring transaction: ${error.message}`
+      `Failed to activate recurring transaction: ${error.message}`,
+      { cause: error },
     );
   }
 };
@@ -159,7 +169,9 @@ export const deleteUserRecurringTransaction = async ({
       where: { id, userId },
     });
   } catch (error) {
-    throw new Error(`Failed to delete recurring transaction: ${error.message}`);
+    throw new Error(`Failed to delete recurring transaction: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -274,7 +286,9 @@ export const editUserRecurringTransaction = async ({
     });
     return updated;
   } catch (error) {
-    throw new Error(`Failed to edit recurring transaction: ${error.message}`);
+    throw new Error(`Failed to edit recurring transaction: ${error.message}`, {
+      cause: error,
+    });
   }
 };
 
@@ -294,6 +308,8 @@ export const updateRecurringTransactionNextOccurrence = async ({
     });
     return updated;
   } catch (error) {
-    throw new Error(`Failed to update next occurrence: ${error.message}`);
+    throw new Error(`Failed to update next occurrence: ${error.message}`, {
+      cause: error,
+    });
   }
 };

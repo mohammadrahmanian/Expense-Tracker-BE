@@ -2,6 +2,7 @@ import { Category, PrismaClient, Type } from "@prisma/client";
 import { captureException } from "@sentry/node";
 import { CATEGORY_CONFIG } from "../config/constants";
 import { CategoryWithChildren } from "../types/category";
+import { ValidationError } from "../utils/validation-error";
 
 const defaultCategories: Pick<Category, "name" | "type" | "color">[] = [
   { name: "Food", type: "EXPENSE", color: "#FF6347" },
@@ -35,12 +36,14 @@ export async function createDefaultCategories(
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to create default categories: ${message}`);
+    throw new Error(`Failed to create default categories: ${message}`, {
+      cause: error,
+    });
   }
 }
 
 type CategoryIncludes = {
-  children: {
+  children?: {
     take: number;
     include: CategoryIncludes;
   };
@@ -48,7 +51,7 @@ type CategoryIncludes = {
 
 export const getCategoryInclude = (
   depth: number = CATEGORY_CONFIG.MAX_QUERY_DEPTH,
-): CategoryIncludes | {} => {
+): CategoryIncludes => {
   if (depth <= 0) return {};
 
   return {
@@ -208,9 +211,8 @@ export const createCategory = async ({
     (hasBudgetAmount && !hasBudgetPeriod) ||
     (!hasBudgetAmount && hasBudgetPeriod)
   ) {
-    throw new Error(
+    throw new ValidationError(
       "budgetAmount and budgetPeriod must be provided together or not at all",
-      { cause: "VALIDATION_ERROR" },
     );
   }
 
@@ -219,9 +221,7 @@ export const createCategory = async ({
     allowedFields.color !== null &&
     !validateColorString(allowedFields.color)
   ) {
-    throw new Error("color must be a valid hex color string", {
-      cause: "VALIDATION_ERROR",
-    });
+    throw new ValidationError("color must be a valid hex color string");
   }
 
   let depth = 0;
@@ -235,18 +235,14 @@ export const createCategory = async ({
       prisma,
     });
     if (!parentValidityResult.valid) {
-      throw new Error(parentValidityResult.message, {
-        cause: "VALIDATION_ERROR",
-      });
+      throw new ValidationError(parentValidityResult.message);
     }
 
     const parentDepth = parentValidityResult.parentCategory.depth;
     depth = parentDepth + 1;
 
     if (depth > CATEGORY_CONFIG.MAX_NESTING_DEPTH) {
-      throw new Error("Depth exceeds maximum allowed", {
-        cause: "VALIDATION_ERROR",
-      });
+      throw new ValidationError("Depth exceeds maximum allowed");
     }
   }
 
@@ -296,9 +292,8 @@ export const editCategory = async ({
     (hasBudgetAmount && !hasBudgetPeriod) ||
     (!hasBudgetAmount && hasBudgetPeriod)
   ) {
-    throw new Error(
+    throw new ValidationError(
       "budgetAmount and budgetPeriod must be provided together or not at all",
-      { cause: "VALIDATION_ERROR" },
     );
   }
 
@@ -307,9 +302,7 @@ export const editCategory = async ({
     allowedFields.color !== null &&
     !validateColorString(allowedFields.color)
   ) {
-    throw new Error("color must be a valid hex color string", {
-      cause: "VALIDATION_ERROR",
-    });
+    throw new ValidationError("color must be a valid hex color string");
   }
 
   if (parentId) {
@@ -334,9 +327,7 @@ export const editCategory = async ({
     });
 
     if (!parentValidityResult.valid) {
-      throw new Error(parentValidityResult.message, {
-        cause: "VALIDATION_ERROR",
-      });
+      throw new ValidationError(parentValidityResult.message);
     }
 
     const parentDepth = parentValidityResult.parentCategory.depth;
@@ -346,9 +337,7 @@ export const editCategory = async ({
 
     const newMaxDepth = newDepth + (childrenDepth - currentCategory.depth);
     if (newMaxDepth > CATEGORY_CONFIG.MAX_NESTING_DEPTH) {
-      throw new Error("Depth exceeds maximum allowed", {
-        cause: "VALIDATION_ERROR",
-      });
+      throw new ValidationError("Depth exceeds maximum allowed");
     }
 
     // Update the category and all descendants' depths in a transaction
@@ -409,6 +398,6 @@ export const getCategory = async ({
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     captureException(error);
-    throw new Error(`Failed to get category: ${message}`);
+    throw new Error(`Failed to get category: ${message}`, { cause: error });
   }
 };

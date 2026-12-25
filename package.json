@@ -8,7 +8,9 @@
   },
   "scripts": {
     "start": "node dist/app.js",
-    "test": "vitest --watch",
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "lint": "eslint .",
     "dev": "tsx --watch app.ts",
     "build": "tsup ./app.ts --format esm --out-dir dist --platform node --clean"
   },
@@ -46,11 +48,16 @@
     "uuid": "^11.1.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@flydotio/dockerfile": "^0.7.10",
     "@types/node": "^22.19.17",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "prisma": "^6.16.1",
     "ts-node": "^10.9.2",
     "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^3.2.4"
   }
 }

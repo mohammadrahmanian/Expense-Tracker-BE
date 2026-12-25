@@ -1,0 +1,47 @@
+name: Checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - run: npm ci
+
+      # Each check runs, even if an earlier one fails.
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: npm run lint
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: npm test
+      - name: Type check
+        if: ${{ !cancelled() }}
+        env:
+          # The code has old type errors. If you correct some, decrease this
+          # number. Do not increase it.
+          KNOWN_ERRORS: 4
+        run: |
+          npx tsc --noEmit --pretty false | tee tsc.log || true
+          errors=$(grep -c "error TS" tsc.log || true)
+          if [ "$errors" -ne "$KNOWN_ERRORS" ]; then
+            echo "::error::Found $errors type errors, expected $KNOWN_ERRORS."
+            exit 1
+          fi
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: npm run build

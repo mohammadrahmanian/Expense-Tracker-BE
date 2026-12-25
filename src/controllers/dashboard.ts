@@ -13,7 +13,7 @@ export const getDashboardStats = async (
     const stats = await getDashboardStatsForUser(server.prisma, user.id);
     return reply.send(stats);
   } catch (error: unknown) {
-    req.log.error("Error fetching dashboard stats:", error);
+    req.log.error(error, "Error fetching dashboard stats");
     captureException(error);
     return reply.status(500).send({ error: "Internal Server Error" });
   }
@@ -67,7 +67,7 @@ export const getDashboardReports = async (
 
     return reply.send(reports);
   } catch (e: unknown) {
-    req.log.error("Error fetching dashboard reports:", e);
+    req.log.error(e, "Error fetching dashboard reports");
     captureException(e);
     return reply.status(500).send({ error: "Internal Server Error" });
   }
