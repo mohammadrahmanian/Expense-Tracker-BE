@@ -107,9 +107,6 @@ Do not add a new folder without a good reason.
 Run the linter, the tests, the type check and the build before you finish a task.
 GitHub runs the same checks on each pull request.
 
-The code has no type errors. `KNOWN_ERRORS` in `.github/workflows/checks.yml` is 0.
-Do not increase this number.
-
 A merge into `main` deploys to production. A push to `staging` deploys to staging.
 
 ## 3. Code rules

@@ -31,16 +31,7 @@ jobs:
         run: npm test
       - name: Type check
         if: ${{ !cancelled() }}
-        env:
-          # The code has no type errors. Do not increase this number.
-          KNOWN_ERRORS: 0
-        run: |
-          npx tsc --noEmit --pretty false | tee tsc.log || true
-          errors=$(grep -c "error TS" tsc.log || true)
-          if [ "$errors" -ne "$KNOWN_ERRORS" ]; then
-            echo "::error::Found $errors type errors, expected $KNOWN_ERRORS."
-            exit 1
-          fi
+        run: npx tsc --noEmit
       - name: Build
         if: ${{ !cancelled() }}
         run: npm run build
