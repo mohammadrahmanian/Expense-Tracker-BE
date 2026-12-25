@@ -243,7 +243,6 @@ export const editTransaction = async (
       });
     }
 
-    // Also return 404 to a user who is not the owner, to avoid exposing the existence of the transaction
     if (result !== "updated") {
       return reply.code(404).send({
         error: "Not Found",

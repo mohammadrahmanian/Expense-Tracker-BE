@@ -3,10 +3,6 @@ import { PrismaClient } from "@prisma/client";
 import { FastifyBaseLogger } from "fastify";
 import { ValidationError } from "../utils/validation-error";
 
-/**
- * Converts the dates of a report into a range that includes both full days (UTC).
- * @throws A ValidationError if a date is not valid or the start is after the end
- */
 export const getReportDateRange = (startDate: string, endDate: string) => {
   const start = new Date(startDate);
   start.setUTCHours(0, 0, 0, 0);

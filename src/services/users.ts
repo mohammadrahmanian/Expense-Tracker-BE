@@ -117,10 +117,6 @@ export const registerUser = async ({
   return { user, token: createJWTToken(user.id) };
 };
 
-/**
- * Checks the email and the password of a user.
- * @returns The user and a new token, or null if the email or the password is incorrect
- */
 export const authenticateUser = async ({
   prisma,
   email,

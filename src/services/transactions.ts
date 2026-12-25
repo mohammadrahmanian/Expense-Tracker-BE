@@ -180,11 +180,6 @@ export const deleteUserTransaction = async ({
   await prisma.transaction.delete({ where: { id, userId } });
 };
 
-/**
- * Creates a transaction after a check of its category.
- * If isRecurring is true, it also creates the recurring transaction.
- * @throws A ValidationError if the category does not exist or has a different type
- */
 export const validateAndCreateTransaction = async ({
   transaction,
   isRecurring,
@@ -237,11 +232,6 @@ export const validateAndCreateTransaction = async ({
   });
 };
 
-/**
- * Edits a transaction that belongs to the user.
- * @returns "updated", or the reason why the user cannot edit the transaction
- * @throws A ValidationError if the category does not exist or has a different type
- */
 export const editUserTransaction = async ({
   id,
   userId,
