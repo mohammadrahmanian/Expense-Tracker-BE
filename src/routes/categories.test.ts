@@ -68,3 +68,69 @@ describe("category errors", () => {
     );
   });
 });
+
+describe("category deletion", () => {
+  let app: FastifyInstance;
+
+  beforeEach(async () => {
+    let categories = [
+      { id: "food", userId: "jane", name: "Food", type: "EXPENSE" },
+      { id: "john-food", userId: "john", name: "Food", type: "EXPENSE" },
+    ];
+    app = Fastify();
+    app.decorate("prisma", {
+      category: {
+        findMany: async ({ where }) =>
+          categories.filter((c) => c.userId === where.userId),
+        delete: async ({ where }) => {
+          const category = categories.find(
+            (c) =>
+              c.id === where.id && (!where.userId || c.userId === where.userId),
+          );
+          if (!category) throw new Error("Record not found");
+          categories = categories.filter((c) => c !== category);
+          return category;
+        },
+      },
+    } as never);
+    app.decorate("verifyToken", async (req) => {
+      req.user = { id: String(req.headers["x-user"]) };
+    });
+    app.register(FastifyAuth);
+    app.addSchema(categorySchema);
+    app.addSchema(errorSchema);
+    app.register(categoriesRoutes);
+    await app.ready();
+  });
+
+  afterEach(() => app.close());
+
+  const remove = (id: string) =>
+    app.inject({
+      method: "DELETE",
+      url: `/categories/${id}`,
+      headers: { "x-user": "jane" },
+    });
+
+  const getIds = async (user: string) => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/categories",
+      headers: { "x-user": user },
+    });
+    return response.json().map(({ id }) => id);
+  };
+
+  test("should delete a category", async () => {
+    const response = await remove("food");
+
+    expect(response.statusCode).toBe(204);
+    expect(await getIds("jane")).toEqual([]);
+  });
+
+  test("should not delete a category of a different user", async () => {
+    await remove("john-food");
+
+    expect(await getIds("john")).toEqual(["john-food"]);
+  });
+});

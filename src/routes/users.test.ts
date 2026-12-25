@@ -8,19 +8,24 @@ import { errorSchema } from "../schemas/error";
 import { userSchema } from "../schemas/user";
 import { usersRoutes } from "./users";
 
-vi.mock("../services/categories", () => ({ createDefaultCategories: vi.fn() }));
-
 const credentials = { email: "jane@example.com", password: "test-password" };
 
-describe("user name", () => {
+describe("users", () => {
   let app: FastifyInstance;
+  let logs: string;
   let users: User[];
+  let category: { createMany: () => Promise<void> };
 
   beforeEach(async () => {
     vi.stubEnv("JWT_SECRET", "test-secret");
+    logs = "";
     users = [];
-    app = Fastify();
+    category = { createMany: async () => {} };
+    app = Fastify({
+      logger: { stream: { write: (line: string) => void (logs += line) } },
+    });
     app.decorate("prisma", {
+      category,
       user: {
         findUnique: async ({ where }) =>
           users.find((u) => u.id === where.id || u.email === where.email) ??
@@ -85,5 +90,65 @@ describe("user name", () => {
 
     expect(response.statusCode).toBe(400);
     expect(users).toHaveLength(0);
+  });
+
+  test("should reject an email that already exists", async () => {
+    await register(credentials);
+
+    const response = await register({ ...credentials, email: "JANE@example.com" });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "User already exists",
+      message: "A user with this email already exists.",
+      statusCode: 400,
+    });
+    expect(users).toHaveLength(1);
+  });
+
+  test("should register the user when the default categories fail", async () => {
+    category.createMany = async () => {
+      throw new Error("connection refused");
+    };
+
+    const response = await register(credentials);
+
+    expect(response.statusCode).toBe(201);
+    expect(response.cookies[0].name).toBe("token");
+  });
+
+  test.each([
+    ["the password is incorrect", { password: "incorrect" }],
+    ["the user does not exist", { email: "john@example.com" }],
+  ])("should return the same 401 without a cookie when %s", async (_, body) => {
+    await register(credentials);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/users/login",
+      payload: { ...credentials, ...body },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().message).toBe("Invalid email or password.");
+    expect(response.cookies).toHaveLength(0);
+  });
+
+  test.each(["register", "login"])("should not write the email to the log when the database fails on %s", async (action) => {
+    Object.assign(app.prisma.user, {
+      findUnique: async () => {
+        throw new Error("connection refused");
+      },
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: `/users/${action}`,
+      payload: credentials,
+    });
+
+    expect(response.statusCode).toBe(500);
+    expect(logs).toContain("connection refused");
+    expect(logs).not.toContain(credentials.email);
   });
 });

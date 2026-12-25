@@ -2,7 +2,11 @@ import { captureException } from "@sentry/node";
 import { FastifyReply, FastifyRequest } from "fastify";
 
 import { getDashboardStats as getDashboardStatsForUser } from "../services/dashboard";
-import { getUserDashboardReports } from "../services/reports";
+import {
+  getReportDateRange,
+  getUserDashboardReports,
+} from "../services/reports";
+import { ValidationError } from "../utils/validation-error";
 
 export const getDashboardStats = async (
   req: FastifyRequest,
@@ -36,38 +40,19 @@ export const getDashboardReports = async (
         .send({ error: "startDate and endDate are required" });
     }
 
-    const startDateObj = new Date(startDate);
-    startDateObj.setUTCHours(0, 0, 0, 0);
-    const endDateObj = new Date(endDate);
-    endDateObj.setUTCHours(23, 59, 59, 999);
-
-    if (isNaN(startDateObj.getTime())) {
-      return reply.status(400).send({ error: "Invalid startDate format" });
-    }
-
-    if (isNaN(endDateObj.getTime())) {
-      return reply.status(400).send({ error: "Invalid endDate format" });
-    }
-
-    if (startDateObj > endDateObj) {
-      return reply
-        .status(400)
-        .send({ error: "startDate cannot be after endDate" });
-    }
-
     const reports = await getUserDashboardReports(
       server.prisma,
       server.log,
       user.id,
-      {
-        startDate: startDateObj,
-        endDate: endDateObj,
-      }
+      getReportDateRange(startDate, endDate)
     );
 
     return reply.send(reports);
   } catch (e: unknown) {
     req.log.error(e, "Error fetching dashboard reports");
+    if (e instanceof ValidationError) {
+      return reply.status(400).send({ error: e.message });
+    }
     captureException(e);
     return reply.status(500).send({ error: "Internal Server Error" });
   }
