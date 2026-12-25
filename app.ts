@@ -16,14 +16,19 @@ import { prismaPlugin } from "./src/plugins/prisma";
 import { mcpModule } from "./src/mcp";
 import { oauthModule } from "./src/mcp/oauth";
 
+import { assetQuoteSchema, assetSchema } from "./src/schemas/asset";
 import { categorySchema } from "./src/schemas/category";
 import { errorSchema } from "./src/schemas/error";
+import { investmentSchema } from "./src/schemas/investment";
 import { transactionSchema } from "./src/schemas/transaction";
 import { userSchema } from "./src/schemas/user";
 
 import { createTransactionFromRecurringTransaction } from "./src/jobs/recurring-transactions";
+import { refreshInvestmentPrices } from "./src/jobs/investment-prices";
+import { assetsRoutes } from "./src/routes/assets";
 import { categoriesRoutes } from "./src/routes/categories";
 import { dashboardRoutes } from "./src/routes/dashboard";
+import { investmentsRoutes } from "./src/routes/investments";
 import { recurringTransactionsRoutes } from "./src/routes/recurring-transactions";
 import { transactionsRoutes } from "./src/routes/transactions";
 import { usersRoutes } from "./src/routes/users";
@@ -118,15 +123,22 @@ fastify.addSchema(recurringTransactionSchema);
 fastify.addSchema(categorySchema);
 fastify.addSchema(userSchema);
 fastify.addSchema(errorSchema);
+fastify.addSchema(assetSchema);
+fastify.addSchema(assetQuoteSchema);
+fastify.addSchema(investmentSchema);
 
 fastify.register(transactionsRoutes, { prefix: API_PREFIX });
 fastify.register(recurringTransactionsRoutes, { prefix: API_PREFIX });
 fastify.register(categoriesRoutes, { prefix: API_PREFIX });
 fastify.register(dashboardRoutes, { prefix: API_PREFIX });
 fastify.register(usersRoutes, { prefix: API_PREFIX });
+fastify.register(assetsRoutes, { prefix: API_PREFIX });
+fastify.register(investmentsRoutes, { prefix: API_PREFIX });
 
 fastify.register(oauthModule);
 fastify.register(mcpModule);
+
+const INVESTMENT_PRICE_CRON = process.env.INVESTMENT_PRICE_CRON || "0 * * * *"; // hourly
 
 fastify.register(FastifyCron, {
   jobs: [
@@ -143,6 +155,21 @@ fastify.register(FastifyCron, {
         });
       },
     },
+    {
+      name: "investment prices",
+      cronTime: INVESTMENT_PRICE_CRON,
+      onTick: async (server) => {
+        try {
+          await refreshInvestmentPrices({
+            prisma: server.prisma,
+            log: server.log,
+          });
+        } catch (error) {
+          Sentry.captureException(error, { tags: { job: "investment-prices" } });
+          server.log.error(`Investment price refresh failed: ${String(error)}`);
+        }
+      },
+    },
   ],
 });
 
@@ -154,14 +181,15 @@ const start = async () => {
     await fastify.listen({ host: HOST, port });
     if (process.env.NODE_ENV === "production") {
       fastify.log.info(`Starting cron jobs...`);
-      const jobName = "recurring transactions";
-      const job = fastify.cron.getJobByName(jobName);
-      if (!job) {
-        fastify.log.error(`Cron job "${jobName}" not found; cannot start it`);
-        throw new Error(`Cron job "${jobName}" not registered`);
+      for (const jobName of ["recurring transactions", "investment prices"]) {
+        const job = fastify.cron.getJobByName(jobName);
+        if (!job) {
+          fastify.log.error(`Cron job "${jobName}" not found; cannot start it`);
+          throw new Error(`Cron job "${jobName}" not registered`);
+        }
+        job.start();
+        fastify.log.info(`Cron job "${jobName}" started`);
       }
-      job.start();
-      fastify.log.info(`Cron job "${jobName}" started`);
     }
   } catch (error) {
     fastify.log.error(error);
