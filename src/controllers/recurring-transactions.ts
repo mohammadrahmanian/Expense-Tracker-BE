@@ -8,6 +8,8 @@ import {
   editUserRecurringTransaction,
   getUserRecurringTransactions,
 } from "../services/recurring-transactions";
+import { validateUserTransactionType } from "../services/transactions";
+import { ValidationError } from "../utils/validation-error";
 import { captureException } from "@sentry/node";
 
 export const getRecurringTransactions = async (
@@ -67,6 +69,13 @@ export const createRecurringTransaction = async (
       allowedFields.endDate = new Date(allowedFields.endDate);
     }
 
+    await validateUserTransactionType({
+      transactionType: allowedFields.type,
+      categoryId,
+      userId: user.id,
+      prisma: server.prisma,
+    });
+
     const newRecurringTransaction = await createUserRecurringTransaction({
       recurringTransaction: allowedFields,
       categoryId,
@@ -76,6 +85,15 @@ export const createRecurringTransaction = async (
     return reply.code(201).send(newRecurringTransaction);
   } catch (error) {
     server.log.error(error, "Error creating recurring transaction");
+
+    if (error instanceof ValidationError) {
+      return reply.status(400).send({
+        error: "Bad Request",
+        message: error.message,
+        statusCode: 400,
+      });
+    }
+
     captureException(error);
     return reply.status(500).send({
       error: "Internal Server Error",
