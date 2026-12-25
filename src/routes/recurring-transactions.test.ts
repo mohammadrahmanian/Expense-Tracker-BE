@@ -30,8 +30,9 @@ const createDatabase = () => {
         const record = {
           id: `recurring-${saved.length + 1}`,
           ...fields,
-          userId: user.connect.id,
-          categoryId: category.connect.id,
+          // Prisma accepts a relation as "connect" or as an id
+          userId: user?.connect.id ?? fields.userId,
+          categoryId: category?.connect.id ?? fields.categoryId,
         };
         saved.push(record);
         return record;
