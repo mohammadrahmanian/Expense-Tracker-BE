@@ -7,6 +7,7 @@ import {
   getInvestment,
   getInvestments,
 } from "../controllers/investments";
+import { dateSchema } from "../schemas/date";
 
 // The limits match the database columns: a smaller value would be stored as 0,
 // and a larger one would overflow. They also reject null, which Fastify turns
@@ -14,13 +15,6 @@ import {
 const price = { type: "number", minimum: 1e-8, maximum: 1e12 };
 const quantity = { type: "number", minimum: 1e-18, maximum: 1e15 };
 const fees = { type: "number", minimum: 0, maximum: 1e12 };
-const date = {
-  type: "string",
-  anyOf: [
-    { type: "string", format: "date" },
-    { type: "string", format: "date-time" },
-  ],
-};
 
 const priceProps = {
   unitPriceEur: price,
@@ -80,7 +74,7 @@ const createInvestmentOpts = {
       properties: {
         assetId: { type: "string" },
         side: { type: "string", enum: ["BUY", "SELL"] },
-        date,
+        date: dateSchema,
         quantity,
         fees,
         notes: { type: "string" },
@@ -102,7 +96,7 @@ const editInvestmentOpts = {
     body: {
       type: "object",
       properties: {
-        date,
+        date: dateSchema,
         quantity,
         fees,
         notes: { type: "string" },

@@ -1,6 +1,7 @@
 import { FastifyInstance } from "fastify";
 
 import { getAssetQuoteHandler, getAssets } from "../controllers/assets";
+import { dateSchema } from "../schemas/date";
 
 const getAssetsOpts = {
   schema: {
@@ -37,7 +38,7 @@ const getAssetQuoteOpts = {
     querystring: {
       type: "object",
       properties: {
-        date: { type: "string" },
+        date: dateSchema,
       },
     },
     response: {

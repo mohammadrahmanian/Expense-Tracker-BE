@@ -65,6 +65,12 @@ describe("asset quote", () => {
     expect(started.json()).toMatchObject({ available: true, unitPriceEur: 10 });
   });
 
+  test("should reject a day that does not exist", async () => {
+    const response = await app.inject("/assets/etf/quote?date=2025-02-30");
+
+    expect(response.statusCode).toBe(400);
+  });
+
   test("should give a quote for a later time on the current day", async () => {
     vi.setSystemTime(new Date("2026-01-05T00:00Z"));
 
