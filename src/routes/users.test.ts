@@ -6,13 +6,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { errorSchema } from "../schemas/error";
 import { userSchema } from "../schemas/user";
+import { createDefaultCategories } from "../services/categories";
 import { usersRoutes } from "./users";
 
 vi.mock("../services/categories", () => ({ createDefaultCategories: vi.fn() }));
 
 const credentials = { email: "jane@example.com", password: "test-password" };
 
-describe("user name", () => {
+describe("users", () => {
   let app: FastifyInstance;
   let users: User[];
 
@@ -85,5 +86,45 @@ describe("user name", () => {
 
     expect(response.statusCode).toBe(400);
     expect(users).toHaveLength(0);
+  });
+
+  test("should reject an email that already exists", async () => {
+    await register(credentials);
+
+    const response = await register({ ...credentials, email: "JANE@example.com" });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({
+      error: "User already exists",
+      message: "A user with this email already exists.",
+      statusCode: 400,
+    });
+    expect(users).toHaveLength(1);
+  });
+
+  test("should register the user when the default categories fail", async () => {
+    vi.mocked(createDefaultCategories).mockRejectedValueOnce(new Error("fail"));
+
+    const response = await register(credentials);
+
+    expect(response.statusCode).toBe(201);
+    expect(response.cookies[0].name).toBe("token");
+  });
+
+  test.each([
+    ["the password is incorrect", { password: "incorrect" }],
+    ["the user does not exist", { email: "john@example.com" }],
+  ])("should return the same 401 without a cookie when %s", async (_, body) => {
+    await register(credentials);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/users/login",
+      payload: { ...credentials, ...body },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().message).toBe("Invalid email or password.");
+    expect(response.cookies).toHaveLength(0);
   });
 });

@@ -4,12 +4,14 @@ import { FastifyReply, FastifyRequest, RouteHandlerMethod } from "fastify";
 
 import { captureException } from "@sentry/node";
 import { importCsvRecords } from "../services/data-exchange";
-import { createUserRecurringTransaction } from "../services/recurring-transactions";
 import {
-  createUserTransaction,
+  deleteUserTransaction,
+  editUserTransaction,
+  getUserTransaction,
   getUserTransactions,
-  validateUserTransactionType,
+  validateAndCreateTransaction,
 } from "../services/transactions";
+import { ValidationError } from "../utils/validation-error";
 
 type RequestParams = {
   id: string;
@@ -92,8 +94,10 @@ export const getTransaction: RouteHandlerMethod = async (
   const { id } = req.params;
   const { user, server } = req;
   try {
-    const transaction = await server.prisma.transaction.findUnique({
-      where: { userId: user.id, id: id },
+    const transaction = await getUserTransaction({
+      id,
+      userId: user.id,
+      prisma: server.prisma,
     });
     if (!transaction) {
       return reply.code(404).send({
@@ -147,58 +151,10 @@ export const createTransaction = async (
   };
 
   try {
-    await validateUserTransactionType({
-      transactionType: allowedFields.type,
-      categoryId,
-      userId: user.id,
-      prisma,
-    });
-  } catch (error) {
-    log.error(error, "Validation error");
-    captureException(error, { level: "info" });
-    return reply.code(400).send({
-      error: "Bad Request",
-      message: error.message,
-    });
-  }
-
-  if (isRecurring) {
-    try {
-      const { date, idempotencyKey: _ik, ...recurringTransactionAllowedFields } = allowedFields;
-      const transaction = await prisma.$transaction(async (tx) => {
-        await createUserRecurringTransaction({
-          recurringTransaction: {
-            ...recurringTransactionAllowedFields,
-            recurrenceFrequency,
-            startDate: date || new Date(),
-            endDate: null,
-          },
-          userId: user.id,
-          categoryId,
-          prisma: tx,
-        });
-        const transaction = await createUserTransaction({
-          transaction: allowedFields,
-          userId: user.id,
-          categoryId,
-          prisma: tx,
-        });
-
-        return transaction;
-      });
-      return reply.code(201).send(transaction);
-    } catch (error) {
-      log.error(error, "Error creating recurring transaction");
-      captureException(error);
-      return reply.code(500).send({
-        error: "Internal Server Error",
-      });
-    }
-  }
-
-  try {
-    const transaction = await createUserTransaction({
+    const transaction = await validateAndCreateTransaction({
       transaction: allowedFields,
+      isRecurring,
+      recurrenceFrequency,
       userId: user.id,
       categoryId,
       prisma,
@@ -207,6 +163,12 @@ export const createTransaction = async (
     return reply.code(201).send(transaction);
   } catch (error) {
     log.error(error, "Error creating transaction");
+    if (error instanceof ValidationError) {
+      return reply.code(400).send({
+        error: "Bad Request",
+        message: error.message,
+      });
+    }
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
@@ -221,8 +183,10 @@ export const deleteTransaction = async (
   const { id } = req.params;
   const { user, server } = req;
   try {
-    await server.prisma.transaction.delete({
-      where: { userId: user.id, id: id },
+    await deleteUserTransaction({
+      id,
+      userId: user.id,
+      prisma: server.prisma,
     });
 
     return reply.code(204).send();
@@ -258,89 +222,44 @@ export const editTransaction = async (
     }).filter(([, value]) => value !== undefined),
   );
 
-  const transactionToBeUpdated = await prisma.transaction.findUnique({
-    where: { id },
-    select: {
-      category: { select: { type: true, id: true } },
-      type: true,
-      userId: true,
-    },
-  });
-
-  if (!transactionToBeUpdated) {
-    log.error(`Transaction with id ${id} not found`);
-    return reply.code(404).send({
-      error: "Not Found",
-      message: `Transaction with id ${id} not found`,
+  try {
+    const result = await editUserTransaction({
+      id,
+      userId: user.id,
+      categoryId,
+      allowedFields,
+      prisma,
     });
-  }
 
-  if (transactionToBeUpdated.userId !== user.id) {
-    log.error(`User ${user.id} is not authorized to edit transaction ${id}`);
-    captureException(new Error("Unauthorized transaction edit attempt"), {
-      tags: { endpoint: "editTransaction" },
-      extra: { transactionId: id },
-    });
-    // Returning 404 to avoid exposing the existence of the transaction
-    return reply.code(404).send({
-      error: "Not Found",
-      message: `Transaction with id ${id} not found`,
-    });
-  }
+    if (result === "not_found") {
+      log.error(`Transaction with id ${id} not found`);
+    }
 
-  if (categoryId !== undefined) {
-    try {
-      const effectiveType =
-        (allowedFields.type as Transaction["type"] | undefined) ??
-        transactionToBeUpdated.type;
-
-      await validateUserTransactionType({
-        transactionType: effectiveType,
-        categoryId,
-        userId: user.id,
-        prisma,
+    if (result === "not_owner") {
+      log.error(`User ${user.id} is not authorized to edit transaction ${id}`);
+      captureException(new Error("Unauthorized transaction edit attempt"), {
+        tags: { endpoint: "editTransaction" },
+        extra: { transactionId: id },
       });
-    } catch (error) {
-      log.error(error, "Validation error");
-      captureException(error);
+    }
+
+    // Also return 404 to a user who is not the owner, to avoid exposing the existence of the transaction
+    if (result !== "updated") {
+      return reply.code(404).send({
+        error: "Not Found",
+        message: `Transaction with id ${id} not found`,
+      });
+    }
+
+    return reply.code(204).send();
+  } catch (error) {
+    log.error(error, "Error editing transaction");
+    if (error instanceof ValidationError) {
       return reply.code(400).send({
         error: "Bad Request",
         message: "Failed to edit transaction",
       });
     }
-  } else {
-    // If categoryId is not being changed but type is being changed, validate the new type against the existing category
-    if (allowedFields.type) {
-      try {
-        await validateUserTransactionType({
-          transactionType: allowedFields.type as Transaction["type"],
-          categoryId: transactionToBeUpdated.category.id,
-          userId: user.id,
-          prisma,
-        });
-      } catch (error) {
-        log.error(error, "Validation error");
-        captureException(error);
-        return reply.code(400).send({
-          error: "Bad Request",
-          message: "Failed to edit transaction",
-        });
-      }
-    }
-  }
-
-  try {
-    await prisma.transaction.update({
-      where: { id: id },
-      data: {
-        ...(categoryId ? { category: { connect: { id: categoryId } } } : {}),
-        ...allowedFields,
-      },
-    });
-
-    return reply.code(204).send();
-  } catch (error) {
-    log.error(error, "Error editing transaction");
     captureException(error);
     return reply.code(500).send({
       error: "Internal Server Error",
