@@ -1,6 +1,5 @@
 import { FastifyInstance } from "fastify";
 
-import { Transaction } from "@prisma/client";
 import {
   createTransaction,
   deleteTransaction,
@@ -9,10 +8,6 @@ import {
   getTransactions,
   importTransactionFile,
 } from "../controllers/transactions";
-
-type TransactionParams = {
-  id: Transaction["id"];
-};
 
 const getTransactionsOpts = {
   schema: {
@@ -154,10 +149,7 @@ export const transactionsRoutes = (fastify: FastifyInstance, options, done) => {
     preHandler: fastify.auth([fastify.verifyToken]),
   });
 
-  fastify.get<{
-    Params: TransactionParams;
-    Reply: Transaction;
-  }>("/transactions/:id", {
+  fastify.get("/transactions/:id", {
     ...getTransactionOpts,
     preHandler: fastify.auth([fastify.verifyToken]),
   });
