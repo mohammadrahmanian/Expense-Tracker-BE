@@ -15,27 +15,41 @@ const categories = [
   { id: "other-expense", userId: "user-2", type: "EXPENSE" },
 ];
 
+// Keeps the records in memory, so that the tests do not depend on the queries
+const createDatabase = () => {
+  const saved = [];
+  const matches = (where: object) => (record: object) =>
+    Object.entries(where).every(([key, value]) => record[key] === value);
+  const findCategory = async ({ where }) =>
+    categories.find(matches(where)) ?? null;
+
+  return {
+    category: { findFirst: findCategory, findUnique: findCategory },
+    recurringTransaction: {
+      create: async ({ data: { user, category, ...fields } }) => {
+        const record = {
+          id: `recurring-${saved.length + 1}`,
+          ...fields,
+          userId: user.connect.id,
+          categoryId: category.connect.id,
+        };
+        saved.push(record);
+        return record;
+      },
+      findMany: async ({ where }) => saved.filter(matches(where)),
+    },
+  };
+};
+
 describe("create recurring transaction", () => {
   let app: FastifyInstance;
-  const create = vi.fn();
-  const findFirst = vi.fn();
+  let database: ReturnType<typeof createDatabase>;
 
   beforeEach(async () => {
     vi.mocked(captureException).mockReset();
-    create.mockReset();
-    create.mockResolvedValue({ id: "recurring-1" });
-    findFirst.mockReset();
-    // Applies each filter of the query, as the database does
-    findFirst.mockImplementation(async ({ where }) =>
-      categories.find((category) =>
-        Object.entries(where).every(([key, value]) => category[key] === value),
-      ) ?? null,
-    );
+    database = createDatabase();
     app = Fastify();
-    app.decorate("prisma", {
-      category: { findFirst },
-      recurringTransaction: { create },
-    } as never);
+    app.decorate("prisma", database as never);
     app.decorate("verifyToken", async (req) => {
       req.user = { id: "user-1" };
     });
@@ -63,16 +77,27 @@ describe("create recurring transaction", () => {
       },
     });
 
-  test("should return 201 when the category is valid", async () => {
+  const getSaved = async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/recurring-transactions",
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json().recurringTransactions;
+  };
+
+  test("should save the recurring transaction when the category is valid", async () => {
     const response = await post({});
 
     expect(response.statusCode).toBe(201);
-    expect(create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        category: { connect: { id: "own-expense" } },
-        user: { connect: { id: "user-1" } },
+    expect(await getSaved()).toEqual([
+      expect.objectContaining({
+        title: "Rent",
+        amount: 500,
+        type: "EXPENSE",
+        categoryId: "own-expense",
       }),
-    });
+    ]);
   });
 
   test("should return 400 and save nothing when the category belongs to a different user", async () => {
@@ -84,7 +109,7 @@ describe("create recurring transaction", () => {
       message: "Category with id other-expense not found",
       statusCode: 400,
     });
-    expect(create).not.toHaveBeenCalled();
+    expect(await getSaved()).toEqual([]);
     expect(captureException).not.toHaveBeenCalled();
   });
 
@@ -97,18 +122,22 @@ describe("create recurring transaction", () => {
       message: "Transaction type must match category type (INCOME)",
       statusCode: 400,
     });
-    expect(create).not.toHaveBeenCalled();
+    expect(await getSaved()).toEqual([]);
     expect(captureException).not.toHaveBeenCalled();
   });
 
-  test("should return 500 and report it when the category check fails", async () => {
-    findFirst.mockRejectedValue(new Error("connection to db.internal refused"));
+  test("should return 500, save nothing and report it when the database fails", async () => {
+    const fail = async () => {
+      throw new Error("connection to db.internal refused");
+    };
+    database.category.findFirst = fail;
+    database.category.findUnique = fail;
 
     const response = await post({});
 
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain("db.internal");
-    expect(create).not.toHaveBeenCalled();
+    expect(await getSaved()).toEqual([]);
     expect(captureException).toHaveBeenCalled();
   });
 });
