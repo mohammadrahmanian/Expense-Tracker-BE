@@ -38,16 +38,16 @@ Test a service directly only if no route shows the behavior.
 
 ## What to replace
 
-| Part                                                   | In the test                                                      |
-| ------------------------------------------------------ | ---------------------------------------------------------------- |
-| Our routes, schemas, controllers, services and helpers | Use the real code                                                |
-| Fastify, its plugins, bcrypt and JWT                   | Use the real library                                             |
-| The database                                           | Use a fake Prisma client that keeps its rows in memory           |
-| Sentry                                                 | `vi.mock("@sentry/node", () => ({ captureException: vi.fn() }))` |
-| The log                                                | Give Fastify a `logger` with a `stream` that keeps the lines     |
-| The login                                              | Decorate `verifyToken`, unless the test examines the login       |
-| Time                                                   | Use `vi.useFakeTimers()` and `vi.setSystemTime()`                |
-| Environment variables                                  | Use `vi.stubEnv()`, and `vi.unstubAllEnvs()` after the test      |
+| Part                                                   | In the test                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Our routes, schemas, controllers, services and helpers | Use the real code                                                                          |
+| Fastify, its plugins, bcrypt and JWT                   | Use the real library                                                                       |
+| The database                                           | Use a fake Prisma client that keeps its rows in memory                                     |
+| Sentry                                                 | `vi.mock("@sentry/node", () => ({ captureException: vi.fn() }))`                           |
+| The log                                                | Give Fastify a `logger` with a `stream` that keeps the lines                               |
+| The login                                              | Decorate `verifyToken`, unless the test examines the login                                 |
+| Time                                                   | Use `vi.useFakeTimers()` and `vi.setSystemTime()`, and `vi.useRealTimers()` after the test |
+| Environment variables                                  | Use `vi.stubEnv()`, and `vi.unstubAllEnvs()` after the test                                |
 
 `src/routes/transactions.test.ts` shows the fake Prisma client. `src/routes/users.test.ts` shows the log.
 
@@ -58,7 +58,7 @@ Do not mock our own code. If a test is not possible without such a mock, stop an
 - Obey the filters of the query, for example `userId`. If the fake ignores a filter, the test cannot find a missing ownership check.
 - Give the code in `$transaction` a separate client. Undo only the writes of that client when the code fails. If not, the test cannot find a write that bypasses the database transaction.
 - To cause a database error, replace one function of the fake with a function that throws.
-- The fake does not prove SQL, constraints, migrations or real rollback. If the behavior depends on them, tell the user. Do not claim that the test proves it.
+- The fake does not prove SQL, constraints, migrations or real rollback. If the behavior depends on them, do not claim that the test proves it. Tell the user, and ask before you add a test with a real database, because CI has no database.
 
 ## What to examine
 
