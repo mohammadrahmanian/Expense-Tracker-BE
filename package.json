@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest --watch",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "dev": "tsx --watch app.ts",
     "build": "tsup ./app.ts --format esm --out-dir dist --platform node --clean"
   },

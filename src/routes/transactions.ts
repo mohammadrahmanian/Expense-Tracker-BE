@@ -154,10 +154,7 @@ export const transactionsRoutes = (fastify: FastifyInstance, options, done) => {
     preHandler: fastify.auth([fastify.verifyToken]),
   });
 
-  fastify.get<{
-    Params: TransactionParams;
-    Reply: Transaction;
-  }>("/transactions/:id", {
+  fastify.get<{ Params: TransactionParams }>("/transactions/:id", {
     ...getTransactionOpts,
     preHandler: fastify.auth([fastify.verifyToken]),
   });
