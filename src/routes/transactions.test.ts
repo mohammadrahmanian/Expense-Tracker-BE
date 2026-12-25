@@ -50,10 +50,6 @@ const createTable = (initialRows: Row[] = []) => {
       rows = rows.filter((r) => r !== row);
       return row;
     },
-    save: () => {
-      const saved = rows;
-      return () => void (rows = saved);
-    },
   };
 };
 
@@ -90,11 +86,23 @@ describe("transactions", () => {
       recurringTransaction,
       transaction,
       $transaction: async (run) => {
-        const restore = [transaction.save(), recurringTransaction.save()];
+        const undo: (() => Promise<Row>)[] = [];
+        const withUndo = (table: ReturnType<typeof createTable>) => ({
+          ...table,
+          create: async (query) => {
+            const row = await table.create(query);
+            undo.push(() => table.delete({ where: { id: row.id } }));
+            return row;
+          },
+        });
         try {
-          return await run(prisma);
+          return await run({
+            category,
+            recurringTransaction: withUndo(recurringTransaction),
+            transaction: withUndo(transaction),
+          });
         } catch (error) {
-          restore.forEach((undo) => undo());
+          await Promise.all(undo.map((undoCreate) => undoCreate()));
           throw error;
         }
       },
