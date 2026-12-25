@@ -49,6 +49,7 @@ const createRecurringTransactionOptions = {
     },
     response: {
       201: { $ref: "recurringTransactionSchema#" },
+      400: { $ref: "errorSchema#" },
       500: { $ref: "errorSchema#" },
     },
   },

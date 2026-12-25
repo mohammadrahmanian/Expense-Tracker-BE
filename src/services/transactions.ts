@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient, Transaction, Type } from "@prisma/client";
+import { ValidationError } from "../utils/validation-error";
 
 type TransactionInput = Omit<
   Transaction,
@@ -138,11 +139,11 @@ export const validateUserTransactionType = async ({
     where: { id: categoryId, userId },
   });
   if (!category) {
-    throw new Error(`Category with id ${categoryId} not found`);
+    throw new ValidationError(`Category with id ${categoryId} not found`);
   }
   // Ensure the transaction type matches the category type
   if (transactionType && transactionType !== category.type) {
-    throw new Error(
+    throw new ValidationError(
       `Transaction type must match category type (${category.type})`
     );
   }
