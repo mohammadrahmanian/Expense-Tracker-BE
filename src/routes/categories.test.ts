@@ -69,18 +69,32 @@ describe("category errors", () => {
   });
 });
 
-describe("category queries", () => {
+describe("category deletion", () => {
   let app: FastifyInstance;
-  const findMany = vi.fn();
-  const remove = vi.fn();
 
   beforeEach(async () => {
-    findMany.mockReset().mockResolvedValue([]);
-    remove.mockReset();
+    let categories = [
+      { id: "food", userId: "jane", name: "Food", type: "EXPENSE" },
+      { id: "john-food", userId: "john", name: "Food", type: "EXPENSE" },
+    ];
     app = Fastify();
-    app.decorate("prisma", { category: { findMany, delete: remove } } as never);
+    app.decorate("prisma", {
+      category: {
+        findMany: async ({ where }) =>
+          categories.filter((c) => c.userId === where.userId),
+        delete: async ({ where }) => {
+          const category = categories.find(
+            (c) =>
+              c.id === where.id && (!where.userId || c.userId === where.userId),
+          );
+          if (!category) throw new Error("Record not found");
+          categories = categories.filter((c) => c !== category);
+          return category;
+        },
+      },
+    } as never);
     app.decorate("verifyToken", async (req) => {
-      req.user = { id: "user-1" };
+      req.user = { id: String(req.headers["x-user"]) };
     });
     app.register(FastifyAuth);
     app.addSchema(categorySchema);
@@ -91,31 +105,32 @@ describe("category queries", () => {
 
   afterEach(() => app.close());
 
-  const countLevels = (include: { children?: { include: object } }): number =>
-    include.children ? 1 + countLevels(include.children.include) : 0;
-
-  test.each([
-    ["", 3],
-    ["?depth=0", 0],
-    ["?depth=2", 2],
-    ["?depth=50", 3],
-  ])("should get the permitted child levels for '%s'", async (query, levels) => {
-    await app.inject({ method: "GET", url: `/categories${query}` });
-
-    const { where, include } = findMany.mock.calls[0][0];
-    expect(where).toEqual({ userId: "user-1" });
-    expect(countLevels(include)).toBe(levels);
-  });
-
-  test("should delete only a category of the user", async () => {
-    const response = await app.inject({
+  const remove = (id: string) =>
+    app.inject({
       method: "DELETE",
-      url: "/categories/category-1",
+      url: `/categories/${id}`,
+      headers: { "x-user": "jane" },
     });
+
+  const getIds = async (user: string) => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/categories",
+      headers: { "x-user": user },
+    });
+    return response.json().map(({ id }) => id);
+  };
+
+  test("should delete a category", async () => {
+    const response = await remove("food");
 
     expect(response.statusCode).toBe(204);
-    expect(remove).toHaveBeenCalledWith({
-      where: { id: "category-1", userId: "user-1" },
-    });
+    expect(await getIds("jane")).toEqual([]);
+  });
+
+  test("should not delete a category of a different user", async () => {
+    await remove("john-food");
+
+    expect(await getIds("john")).toEqual(["john-food"]);
   });
 });

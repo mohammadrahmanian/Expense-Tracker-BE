@@ -6,22 +6,22 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { errorSchema } from "../schemas/error";
 import { userSchema } from "../schemas/user";
-import { createDefaultCategories } from "../services/categories";
 import { usersRoutes } from "./users";
-
-vi.mock("../services/categories", () => ({ createDefaultCategories: vi.fn() }));
 
 const credentials = { email: "jane@example.com", password: "test-password" };
 
 describe("users", () => {
   let app: FastifyInstance;
   let users: User[];
+  let category: { createMany: () => Promise<void> };
 
   beforeEach(async () => {
     vi.stubEnv("JWT_SECRET", "test-secret");
     users = [];
+    category = { createMany: async () => {} };
     app = Fastify();
     app.decorate("prisma", {
+      category,
       user: {
         findUnique: async ({ where }) =>
           users.find((u) => u.id === where.id || u.email === where.email) ??
@@ -103,7 +103,9 @@ describe("users", () => {
   });
 
   test("should register the user when the default categories fail", async () => {
-    vi.mocked(createDefaultCategories).mockRejectedValueOnce(new Error("fail"));
+    category.createMany = async () => {
+      throw new Error("connection refused");
+    };
 
     const response = await register(credentials);
 
