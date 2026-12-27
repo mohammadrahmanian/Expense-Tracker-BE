@@ -213,8 +213,15 @@ income,16.01.2024,3000.00,Salary,Monthly salary
 
 ## 5. Tests
 
+Always use the `behavior-tests` skill before you add, change or review a test. If your
+tool cannot start skills, read
+[SKILL.md](.claude/skills/behavior-tests/SKILL.md) and obey it.
+
 - Put the test file adjacent to the source file. Use the suffix `.test.ts`.
 - Start each test name with "should".
-- Test the behavior, not the implementation.
+- Test the behavior, not the implementation. If the internal code changes and the
+  behavior stays the same, the test must still pass.
+- Break the behavior in the source code to prove that each new test can fail. Then
+  restore the code.
 - Include incorrect inputs and limit values.
 - For dates, include leap years and the last days of months.
