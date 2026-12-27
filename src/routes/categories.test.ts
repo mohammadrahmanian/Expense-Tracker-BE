@@ -14,25 +14,13 @@ describe("category errors", () => {
   let app: FastifyInstance;
   const create = vi.fn();
   const findUnique = vi.fn();
-  const update = vi.fn();
-  const $transaction = vi.fn();
-
-  const duplicateNameError = new Prisma.PrismaClientKnownRequestError(
-    "Unique constraint failed on the fields: (`name`,`userId`)",
-    { code: "P2002", clientVersion: "6" },
-  );
 
   beforeEach(async () => {
     vi.mocked(captureException).mockReset();
     create.mockReset();
     findUnique.mockReset();
-    update.mockReset();
-    $transaction.mockReset();
     app = Fastify();
-    app.decorate("prisma", {
-      category: { create, findUnique, update },
-      $transaction,
-    } as never);
+    app.decorate("prisma", { category: { create, findUnique } } as never);
     app.decorate("verifyToken", async (req) => {
       req.user = { id: "user-1" };
     });
@@ -52,9 +40,6 @@ describe("category errors", () => {
       payload: { name: "Food", type: "EXPENSE", ...body },
     });
 
-  const put = (body: object) =>
-    app.inject({ method: "PUT", url: "/categories/category-1", payload: body });
-
   test("should return 400 without a report when the color is not valid", async () => {
     const response = await post({ color: "red" });
 
@@ -73,53 +58,6 @@ describe("category errors", () => {
     expect(captureException).toHaveBeenCalled();
   });
 
-  test("should return 400 without a report when a new category has a duplicate name", async () => {
-    create.mockRejectedValue(duplicateNameError);
-
-    const response = await post({});
-
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error).toBe("A category with this name already exists");
-    expect(captureException).not.toHaveBeenCalled();
-  });
-
-  test("should return 400 without a report when an edit gives a duplicate name", async () => {
-    update.mockRejectedValue(duplicateNameError);
-
-    const response = await put({ name: "Food" });
-
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error).toBe("A category with this name already exists");
-    expect(captureException).not.toHaveBeenCalled();
-  });
-
-  test("should return 400 without a report when an edit with a parent gives a duplicate name", async () => {
-    findUnique.mockImplementation(async ({ where }) => ({
-      id: where.id,
-      type: "EXPENSE",
-      depth: 0,
-      parentId: null,
-      children: [],
-    }));
-    $transaction.mockRejectedValue(duplicateNameError);
-
-    const response = await put({ name: "Food", parentId: "parent-1" });
-
-    expect(response.statusCode).toBe(400);
-    expect(response.json().error).toBe("A category with this name already exists");
-    expect(captureException).not.toHaveBeenCalled();
-  });
-
-  test("should return 500 and report it when the database fails during an edit", async () => {
-    update.mockRejectedValue(new Error("connection to db.internal refused"));
-
-    const response = await put({ name: "Food" });
-
-    expect(response.statusCode).toBe(500);
-    expect(response.body).not.toContain("db.internal");
-    expect(captureException).toHaveBeenCalled();
-  });
-
   test("should report the original error when a service adds its own message", async () => {
     const databaseError = new Error("connection refused");
     findUnique.mockRejectedValue(databaseError);
@@ -129,6 +67,129 @@ describe("category errors", () => {
     expect(captureException).toHaveBeenLastCalledWith(
       expect.objectContaining({ cause: databaseError }),
     );
+  });
+});
+
+describe("category names", () => {
+  let app: FastifyInstance;
+  let category: Record<string, (query) => Promise<unknown>>;
+
+  beforeEach(async () => {
+    vi.mocked(captureException).mockReset();
+    const columns = { type: "EXPENSE", depth: 0, parentId: null };
+    let rows = [
+      { ...columns, id: "food", userId: "jane", name: "Food" },
+      { ...columns, id: "dinner", userId: "jane", name: "Dinner" },
+      { ...columns, id: "home", userId: "jane", name: "Home" },
+      { ...columns, id: "john-travel", userId: "john", name: "Travel" },
+    ];
+    const find = ({ id, userId }) =>
+      rows.find((row) => row.id === id && row.userId === userId);
+    const save = ({ user, parent, ...data }, current?: (typeof rows)[number]) => {
+      const row = {
+        ...columns,
+        id: "new",
+        ...current,
+        ...data,
+        ...(user ? { userId: user.connect.id } : {}),
+        ...(parent ? { parentId: parent.connect.id } : {}),
+      };
+      const others = rows.filter((r) => r !== current);
+      if (others.some((r) => r.name === row.name && r.userId === row.userId)) {
+        throw new Prisma.PrismaClientKnownRequestError(
+          "Unique constraint failed on the fields: (`name`,`userId`)",
+          { code: "P2002", clientVersion: "6" },
+        );
+      }
+      rows = [...others, row];
+      return row;
+    };
+    category = {
+      findMany: async ({ where }) =>
+        rows.filter((row) => row.userId === where.userId),
+      findUnique: async ({ where }) => find(where) ?? null,
+      create: async ({ data }) => save(data),
+      update: async ({ where, data }) => {
+        const row = find(where);
+        if (!row) throw new Error("Record not found");
+        return save(data, row);
+      },
+    };
+
+    app = Fastify();
+    app.decorate("prisma", {
+      category,
+      $transaction: (writes) => Promise.all(writes),
+    } as never);
+    app.decorate("verifyToken", async (req) => {
+      req.user = { id: "jane" };
+    });
+    app.register(FastifyAuth);
+    app.addSchema(categorySchema);
+    app.addSchema(errorSchema);
+    app.register(categoriesRoutes);
+    await app.ready();
+  });
+
+  afterEach(() => app.close());
+
+  const post = (payload: object) =>
+    app.inject({ method: "POST", url: "/categories", payload });
+
+  const editDinner = (payload: object) =>
+    app.inject({ method: "PUT", url: "/categories/dinner", payload });
+
+  const getCategories = async () =>
+    (await app.inject({ method: "GET", url: "/categories" }))
+      .json()
+      .map(({ name, parentId }) => ({ name, parentId }));
+
+  const initialCategories = [
+    { name: "Food", parentId: null },
+    { name: "Dinner", parentId: null },
+    { name: "Home", parentId: null },
+  ];
+
+  test.each([
+    ["is created", () => post({ name: "Food", type: "EXPENSE" })],
+    ["gets a new name", () => editDinner({ name: "Food" })],
+    [
+      "gets a new name and parent",
+      () => editDinner({ name: "Food", parentId: "home" }),
+    ],
+  ])(
+    "should return 400 and save nothing when a category %s and the name exists",
+    async (_, send) => {
+      const response = await send();
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error).toBe(
+        "A category with this name already exists",
+      );
+      expect(captureException).not.toHaveBeenCalled();
+      expect(await getCategories()).toEqual(initialCategories);
+    },
+  );
+
+  test("should save the new name and parent when the name does not exist", async () => {
+    await editDinner({ name: "Supper", parentId: "home" });
+
+    expect(await getCategories()).toContainEqual({
+      name: "Supper",
+      parentId: "home",
+    });
+  });
+
+  test("should return 500 and report it when the database fails during an edit", async () => {
+    category.update = async () => {
+      throw new Error("connection to db.internal refused");
+    };
+
+    const response = await editDinner({ name: "Supper" });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain("db.internal");
+    expect(captureException).toHaveBeenCalled();
   });
 });
 
