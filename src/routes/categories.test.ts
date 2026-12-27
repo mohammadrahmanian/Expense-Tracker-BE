@@ -71,9 +71,11 @@ describe("category errors", () => {
 });
 
 // Prisma starts a write only when the code waits for it or gives it to $transaction.
-const createWrite = (run: () => Promise<unknown>) => ({
-  then: (onSuccess, onError) => run().then(onSuccess, onError),
-  catch: (onError) => run().catch(onError),
+const createWrite = (run: () => unknown) => ({
+  run,
+  then: (onSuccess, onError) =>
+    Promise.resolve().then(run).then(onSuccess, onError),
+  catch: (onError) => Promise.resolve().then(run).catch(onError),
 });
 
 describe("category names", () => {
@@ -123,9 +125,9 @@ describe("category names", () => {
         if (!row) return null;
         return include?.children ? withChildren(row) : row;
       },
-      create: ({ data }) => createWrite(async () => save(data)),
+      create: ({ data }) => createWrite(() => save(data)),
       update: ({ where, data }) =>
-        createWrite(async () => {
+        createWrite(() => {
           const row = find(where);
           if (!row) throw new Error("Record not found");
           return save(data, row);
@@ -135,12 +137,12 @@ describe("category names", () => {
     app = Fastify();
     app.decorate("prisma", {
       category,
+      // There is no "await" between the writes. Thus, a different write cannot
+      // occur between them, and the undo applies only to these writes.
       $transaction: async (writes) => {
         const initialRows = rows;
         try {
-          const results = [];
-          for (const write of writes) results.push(await write);
-          return results;
+          return writes.map((write) => write.run());
         } catch (error) {
           rows = initialRows;
           throw error;
@@ -237,7 +239,7 @@ describe("category names", () => {
     const { update } = category;
     category.update = (query) =>
       query.where.id === "pizza"
-        ? createWrite(async () => {
+        ? createWrite(() => {
             throw new Error("connection refused");
           })
         : update(query);
