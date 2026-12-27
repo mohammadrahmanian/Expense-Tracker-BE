@@ -234,7 +234,7 @@ export const createCategory = async ({
       userId,
       prisma,
     });
-    if (!parentValidityResult.valid) {
+    if (parentValidityResult.valid === false) {
       throw new ValidationError(parentValidityResult.message);
     }
 
@@ -326,7 +326,7 @@ export const editCategory = async ({
       categoryId,
     });
 
-    if (!parentValidityResult.valid) {
+    if (parentValidityResult.valid === false) {
       throw new ValidationError(parentValidityResult.message);
     }
 
