@@ -70,9 +70,15 @@ describe("category errors", () => {
   });
 });
 
+// Prisma starts a write only when the code waits for it or gives it to $transaction.
+const createWrite = (run: () => Promise<unknown>) => ({
+  then: (onSuccess, onError) => run().then(onSuccess, onError),
+  catch: (onError) => run().catch(onError),
+});
+
 describe("category names", () => {
   let app: FastifyInstance;
-  let category: Record<string, (query) => Promise<unknown>>;
+  let category: Record<string, (query) => unknown>;
 
   beforeEach(async () => {
     vi.mocked(captureException).mockReset();
@@ -81,10 +87,15 @@ describe("category names", () => {
       { ...columns, id: "food", userId: "jane", name: "Food" },
       { ...columns, id: "dinner", userId: "jane", name: "Dinner" },
       { ...columns, id: "home", userId: "jane", name: "Home" },
+      { ...columns, id: "pizza", userId: "jane", name: "Pizza", depth: 1, parentId: "dinner" },
       { ...columns, id: "john-travel", userId: "john", name: "Travel" },
     ];
-    const find = ({ id, userId }) =>
-      rows.find((row) => row.id === id && row.userId === userId);
+    const find = ({ id, userId }: { id: string; userId?: string }) =>
+      rows.find((row) => row.id === id && (!userId || row.userId === userId));
+    const withChildren = (row: (typeof rows)[number]) => ({
+      ...row,
+      children: rows.filter((r) => r.parentId === row.id).map(withChildren),
+    });
     const save = ({ user, parent, ...data }, current?: (typeof rows)[number]) => {
       const row = {
         ...columns,
@@ -107,22 +118,37 @@ describe("category names", () => {
     category = {
       findMany: async ({ where }) =>
         rows.filter((row) => row.userId === where.userId),
-      findUnique: async ({ where }) => find(where) ?? null,
-      create: async ({ data }) => save(data),
-      update: async ({ where, data }) => {
+      findUnique: async ({ where, include }) => {
         const row = find(where);
-        if (!row) throw new Error("Record not found");
-        return save(data, row);
+        if (!row) return null;
+        return include?.children ? withChildren(row) : row;
       },
+      create: ({ data }) => createWrite(async () => save(data)),
+      update: ({ where, data }) =>
+        createWrite(async () => {
+          const row = find(where);
+          if (!row) throw new Error("Record not found");
+          return save(data, row);
+        }),
     };
 
     app = Fastify();
     app.decorate("prisma", {
       category,
-      $transaction: (writes) => Promise.all(writes),
+      $transaction: async (writes) => {
+        const initialRows = rows;
+        try {
+          const results = [];
+          for (const write of writes) results.push(await write);
+          return results;
+        } catch (error) {
+          rows = initialRows;
+          throw error;
+        }
+      },
     } as never);
     app.decorate("verifyToken", async (req) => {
-      req.user = { id: "jane" };
+      req.user = { id: String(req.headers["x-user"] ?? "jane") };
     });
     app.register(FastifyAuth);
     app.addSchema(categorySchema);
@@ -139,8 +165,14 @@ describe("category names", () => {
   const editDinner = (payload: object) =>
     app.inject({ method: "PUT", url: "/categories/dinner", payload });
 
-  const getCategories = async () =>
-    (await app.inject({ method: "GET", url: "/categories" }))
+  const getCategories = async (user = "jane") =>
+    (
+      await app.inject({
+        method: "GET",
+        url: "/categories",
+        headers: { "x-user": user },
+      })
+    )
       .json()
       .map(({ name, parentId }) => ({ name, parentId }));
 
@@ -148,6 +180,7 @@ describe("category names", () => {
     { name: "Food", parentId: null },
     { name: "Dinner", parentId: null },
     { name: "Home", parentId: null },
+    { name: "Pizza", parentId: "dinner" },
   ];
 
   test.each([
@@ -172,12 +205,47 @@ describe("category names", () => {
   );
 
   test("should save the new name and parent when the name does not exist", async () => {
-    await editDinner({ name: "Supper", parentId: "home" });
+    const response = await editDinner({ name: "Supper", parentId: "home" });
 
+    expect(response.statusCode).toBe(200);
     expect(await getCategories()).toContainEqual({
       name: "Supper",
       parentId: "home",
     });
+  });
+
+  test("should save the other changes when an edit keeps the name", async () => {
+    const response = await editDinner({ name: "Dinner", parentId: "home" });
+
+    expect(response.statusCode).toBe(200);
+    expect(await getCategories()).toContainEqual({
+      name: "Dinner",
+      parentId: "home",
+    });
+  });
+
+  test("should permit a name that only a different user has", async () => {
+    const response = await post({ name: "Travel", type: "EXPENSE" });
+
+    expect(response.statusCode).toBe(201);
+    const travel = { name: "Travel", parentId: null };
+    expect(await getCategories()).toContainEqual(travel);
+    expect(await getCategories("john")).toEqual([travel]);
+  });
+
+  test("should save nothing when a child category cannot move with its parent", async () => {
+    const { update } = category;
+    category.update = (query) =>
+      query.where.id === "pizza"
+        ? createWrite(async () => {
+            throw new Error("connection refused");
+          })
+        : update(query);
+
+    const response = await editDinner({ name: "Supper", parentId: "home" });
+
+    expect(response.statusCode).toBe(500);
+    expect(await getCategories()).toEqual(initialCategories);
   });
 
   test("should return 500 and report it when the database fails during an edit", async () => {
