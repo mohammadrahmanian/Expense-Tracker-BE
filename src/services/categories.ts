@@ -1,4 +1,4 @@
-import { Category, PrismaClient, Type } from "@prisma/client";
+import { Category, Prisma, PrismaClient, Type } from "@prisma/client";
 import { captureException } from "@sentry/node";
 import { CATEGORY_CONFIG } from "../config/constants";
 import { CategoryWithChildren } from "../types/category";
@@ -21,6 +21,19 @@ const defaultCategories: Pick<Category, "name" | "type" | "color">[] = [
 const validateColorString = (color: string): boolean => {
   const hexColorRegex = /^#([0-9A-Fa-f]{3}){1,2}$/;
   return hexColorRegex.test(color);
+};
+
+// The name is the only unique field that a client can set on a category.
+const rethrowDuplicateName = (error: unknown): never => {
+  if (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  ) {
+    throw new ValidationError("A category with this name already exists", {
+      cause: error,
+    });
+  }
+  throw error;
 };
 
 export async function createDefaultCategories(
@@ -259,7 +272,7 @@ export const createCategory = async ({
           }
         : undefined,
     },
-  });
+  }).catch(rethrowDuplicateName);
 
   return category;
 };
@@ -359,7 +372,7 @@ export const editCategory = async ({
             data: { depth: cat.depth + depthDelta },
           }),
         ),
-    ]);
+    ]).catch(rethrowDuplicateName);
 
     return editedCategory[0];
   }
@@ -369,7 +382,7 @@ export const editCategory = async ({
     data: {
       ...allowedFields,
     },
-  });
+  }).catch(rethrowDuplicateName);
 
   return editedCategory;
 };

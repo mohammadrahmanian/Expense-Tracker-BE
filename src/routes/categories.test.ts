@@ -1,4 +1,5 @@
 import FastifyAuth from "@fastify/auth";
+import { Prisma } from "@prisma/client";
 import { captureException } from "@sentry/node";
 import Fastify, { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -13,13 +14,25 @@ describe("category errors", () => {
   let app: FastifyInstance;
   const create = vi.fn();
   const findUnique = vi.fn();
+  const update = vi.fn();
+  const $transaction = vi.fn();
+
+  const duplicateNameError = new Prisma.PrismaClientKnownRequestError(
+    "Unique constraint failed on the fields: (`name`,`userId`)",
+    { code: "P2002", clientVersion: "6" },
+  );
 
   beforeEach(async () => {
     vi.mocked(captureException).mockReset();
     create.mockReset();
     findUnique.mockReset();
+    update.mockReset();
+    $transaction.mockReset();
     app = Fastify();
-    app.decorate("prisma", { category: { create, findUnique } } as never);
+    app.decorate("prisma", {
+      category: { create, findUnique, update },
+      $transaction,
+    } as never);
     app.decorate("verifyToken", async (req) => {
       req.user = { id: "user-1" };
     });
@@ -39,6 +52,9 @@ describe("category errors", () => {
       payload: { name: "Food", type: "EXPENSE", ...body },
     });
 
+  const put = (body: object) =>
+    app.inject({ method: "PUT", url: "/categories/category-1", payload: body });
+
   test("should return 400 without a report when the color is not valid", async () => {
     const response = await post({ color: "red" });
 
@@ -51,6 +67,53 @@ describe("category errors", () => {
     create.mockRejectedValue(new Error("connection to db.internal refused"));
 
     const response = await post({});
+
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain("db.internal");
+    expect(captureException).toHaveBeenCalled();
+  });
+
+  test("should return 400 without a report when a new category has a duplicate name", async () => {
+    create.mockRejectedValue(duplicateNameError);
+
+    const response = await post({});
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe("A category with this name already exists");
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  test("should return 400 without a report when an edit gives a duplicate name", async () => {
+    update.mockRejectedValue(duplicateNameError);
+
+    const response = await put({ name: "Food" });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe("A category with this name already exists");
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  test("should return 400 without a report when an edit with a parent gives a duplicate name", async () => {
+    findUnique.mockImplementation(async ({ where }) => ({
+      id: where.id,
+      type: "EXPENSE",
+      depth: 0,
+      parentId: null,
+      children: [],
+    }));
+    $transaction.mockRejectedValue(duplicateNameError);
+
+    const response = await put({ name: "Food", parentId: "parent-1" });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toBe("A category with this name already exists");
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  test("should return 500 and report it when the database fails during an edit", async () => {
+    update.mockRejectedValue(new Error("connection to db.internal refused"));
+
+    const response = await put({ name: "Food" });
 
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain("db.internal");
