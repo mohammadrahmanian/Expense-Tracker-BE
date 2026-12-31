@@ -21,6 +21,7 @@ model User {
   transactions         Transaction[]
   RecurringTransaction RecurringTransaction[]
   mcpRefreshTokens     McpRefreshToken[]
+  investmentTransactions InvestmentTransaction[]
 
   @@index([email])
 }
@@ -140,4 +141,77 @@ enum RecurrenceFrequency {
 enum BudgetPeriod {
   MONTHLY
   YEARLY
+}
+
+model Asset {
+  id             String        @id @default(cuid())
+  symbol         String // e.g. "BTC", "VWCE", "XAU"
+  name           String
+  assetClass     AssetClass
+  nativeCurrency String // "USD" | "EUR" — quote currency of the source price
+  provider       PriceProvider
+  providerRef    String // provider's id/ticker, e.g. "bitcoin", "AAPL"
+  isActive       Boolean       @default(true)
+
+  latestPriceNative Decimal?  @db.Decimal(24, 8)
+  latestPriceUsd    Decimal?  @db.Decimal(24, 8)
+  latestPriceEur    Decimal?  @db.Decimal(24, 8)
+  latestPriceAt     DateTime?
+
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+  transactions InvestmentTransaction[]
+
+  @@unique([provider, providerRef])
+  @@index([assetClass])
+}
+
+model InvestmentTransaction {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  assetId         String
+  asset           Asset          @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  side            InvestmentSide
+  date            DateTime
+  quantity        Decimal        @db.Decimal(36, 18) // fractional crypto/shares
+  unitPriceNative Decimal        @db.Decimal(24, 8)
+  nativeCurrency  String
+  unitPriceUsd    Decimal        @db.Decimal(24, 8)
+  unitPriceEur    Decimal        @db.Decimal(24, 8) // home currency
+  fxRateToEur     Decimal        @db.Decimal(24, 8) // native->EUR rate used (audit)
+  fees            Decimal        @default(0) @db.Decimal(18, 2) // in EUR
+  priceSource     PriceSource
+  notes           String?
+  idempotencyKey  String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId])
+  @@index([assetId])
+  @@index([userId, assetId, date])
+}
+
+enum AssetClass {
+  CRYPTO
+  ETF
+  COMMODITY
+}
+
+enum InvestmentSide {
+  BUY
+  SELL
+}
+
+enum PriceSource {
+  MANUAL
+  PROVIDER
+}
+
+enum PriceProvider {
+  COINGECKO
+  TWELVE_DATA
+  METALS
+  YAHOO
 }

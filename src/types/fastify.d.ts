@@ -7,7 +7,7 @@ declare module "fastify" {
     verifyToken: (request: FastifyRequest) => Promise<void>;
   }
   interface FastifyRequest {
-    user?: {
+    user: {
       id: string;
     };
   }
